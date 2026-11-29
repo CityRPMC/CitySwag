@@ -12,8 +12,8 @@ import java.awt.Color;
 import java.util.Map;
 
 /**
- * Renders the 128x128 ArtMap-style UV drawing canvas onto the easel's MapView.
- * Uses a dirty flag so redraws only happen when the designer paints or changes tools.
+ * Renders the 128x128 UV drawing canvas onto a pooled MapView.
+ * Redraws only when marked dirty.
  */
 public class EaselRenderer extends MapRenderer {
     private static final Color BG_STUDIO = new Color(22, 25, 34);
@@ -21,13 +21,13 @@ public class EaselRenderer extends MapRenderer {
     private static final Color CHECKER_A = new Color(42, 46, 57);
     private static final Color CHECKER_B = new Color(34, 38, 48);
     private static final Color MIRROR_GUIDE = new Color(250, 204, 21);
+    private static final Color ANCHOR_MARKER = new Color(56, 189, 248);
     private static final Color STATUS_BG = new Color(15, 17, 24);
     private static final Color LABEL_COLOR = new Color(205, 214, 232);
 
     private final StudioSession session;
     private volatile boolean dirty = true;
 
-    // Compact 3x5 bitmap font for crisp UV panel labels
     private static final Map<Character, int[]> MINI_FONT = Map.ofEntries(
             Map.entry('A', new int[]{0b010, 0b101, 0b111, 0b101, 0b101}),
             Map.entry('B', new int[]{0b110, 0b101, 0b110, 0b101, 0b110}),
@@ -75,14 +75,14 @@ public class EaselRenderer extends MapRenderer {
 
         ClothingDesign design = session.getDesign();
 
-        // 1. Studio background
         for (int y = 0; y < 114; y++) {
             for (int x = 0; x < 128; x++) {
                 canvas.setPixelColor(x, y, BG_STUDIO);
             }
         }
 
-        // 2. Render each zoomed-in UV region
+        int[] anchor = session.getShapeAnchorUv();
+
         for (UvRegion region : design.getSlot().getRegions()) {
             drawRegionBorder(canvas, region);
             drawMiniText(canvas, region.label(), region.canvasX(), Math.max(1, region.canvasY() - 7), LABEL_COLOR);
@@ -90,7 +90,9 @@ public class EaselRenderer extends MapRenderer {
             int scale = region.pixelScale();
             for (int ly = 0; ly < region.uvHeight(); ly++) {
                 for (int lx = 0; lx < region.uvWidth(); lx++) {
-                    int argb = design.getPixel(region.uvX() + lx, region.uvY() + ly);
+                    int ux = region.uvX() + lx;
+                    int uy = region.uvY() + ly;
+                    int argb = design.getPixel(ux, uy);
                     int alpha = (argb >>> 24) & 0xFF;
                     Color cellColor = alpha >= 128
                             ? new Color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF)
@@ -98,15 +100,17 @@ public class EaselRenderer extends MapRenderer {
 
                     int baseX = region.canvasX() + lx * scale;
                     int baseY = region.canvasY() + ly * scale;
+                    boolean isAnchor = anchor != null && anchor[0] == ux && anchor[1] == uy;
+
                     for (int sy = 0; sy < scale; sy++) {
                         for (int sx = 0; sx < scale; sx++) {
-                            setSafe(canvas, baseX + sx, baseY + sy, cellColor);
+                            boolean edge = isAnchor && (sx == 0 || sy == 0 || sx == scale - 1 || sy == scale - 1);
+                            setSafe(canvas, baseX + sx, baseY + sy, edge ? ANCHOR_MARKER : cellColor);
                         }
                     }
                 }
             }
 
-            // Mirror center line indicator
             if (session.isMirrorEnabled() && region.mirrorable()) {
                 int midX = region.canvasX() + region.canvasWidth() / 2;
                 for (int my = region.canvasY(); my < region.canvasY() + region.canvasHeight(); my += 2) {
@@ -115,14 +119,12 @@ public class EaselRenderer extends MapRenderer {
             }
         }
 
-        // 3. Bottom status bar (y = 114..127)
         for (int y = 114; y < 128; y++) {
             for (int x = 0; x < 128; x++) {
                 canvas.setPixelColor(x, y, y == 114 ? PANEL_BORDER : STATUS_BG);
             }
         }
 
-        // Active color swatch box
         int rgb = session.getActiveColorRgb();
         Color activeColor = new Color((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF);
         for (int y = 117; y <= 124; y++) {
@@ -132,15 +134,7 @@ public class EaselRenderer extends MapRenderer {
             }
         }
 
-        // Tool + Mirror status text
-        String toolTag = switch (session.getActiveTool()) {
-            case BRUSH_1 -> "BRUSH 1";
-            case BRUSH_2 -> "BRUSH 2";
-            case FILL -> "FILL";
-            case EYEDROPPER -> "PICK";
-            case ERASER -> "ERASE";
-        };
-        drawMiniText(canvas, toolTag, 20, 118, Color.WHITE);
+        drawMiniText(canvas, session.getActiveTool().getShortTag(), 20, 118, Color.WHITE);
         drawMiniText(canvas, session.isMirrorEnabled() ? "SYM ON" : "SYM OFF", 82, 118,
                 session.isMirrorEnabled() ? MIRROR_GUIDE : PANEL_BORDER);
     }
@@ -164,8 +158,7 @@ public class EaselRenderer extends MapRenderer {
         int cursorX = startX;
         String upper = text.toUpperCase();
         for (int i = 0; i < upper.length(); i++) {
-            char c = upper.charAt(i);
-            int[] glyph = MINI_FONT.get(c);
+            int[] glyph = MINI_FONT.get(upper.charAt(i));
             if (glyph != null) {
                 for (int row = 0; row < 5; row++) {
                     int bits = glyph[row];

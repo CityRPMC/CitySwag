@@ -2,20 +2,38 @@ name: CitySwag
 version: '${version}'
 main: com.cityswag.CitySwagPlugin
 api-version: '26.3'
-description: In-game ArtMap-style custom clothing studio with live 3D mannequin preview and Nexo pack integration.
-authors: [CitySwag]
-softdepend: [Nexo, packetevents, Vault]
+description: Custom clothing design, proportional dye tailoring, textile infusions, and garment factories for CityRP.
+authors: [CityRPMC]
+softdepend: [Nexo, Vault, PlaceholderAPI, packetevents]
 
 commands:
   cityswag:
-    description: Main CitySwag clothing designer and administration command.
-    usage: /<command> <easel|blueprints|preview|sync|revoke|reload>
+    description: CitySwag clothing studio, tailoring, and factory commands.
+    usage: /<command> [guide|easel|drafts|lookbook|moderate|pockets|colors|brand|factory|sync|revoke|reload]
     aliases: [swag, clothes]
 
 permissions:
-  cityswag.designer:
-    description: Allows placing easels, designing clothing, saving blueprints, and sewing copies.
+  cityswag.use:
+    description: Open the CitySwag menu, guide, lookbook, and wear garments.
+    default: true
+  cityswag.draw:
+    description: Place easels, paint clothing drafts, save palettes, and submit designs.
+    default: true
+  cityswag.tailor:
+    description: Use Tailoring Looms to stitch garments, make Master Patterns, refine pigments, and steam worn clothes.
+    default: op
+  cityswag.factory.use:
+    description: Calibrate and operate registered garment factory lines.
+    default: op
+  cityswag.factory.create:
+    description: Register and remove Barrel-Loom-Barrel garment factory lines.
+    default: op
+  cityswag.moderator:
+    description: Review, preview, approve, or return pending clothing submissions.
+    default: op
+  cityswag.moderation.bypass:
+    description: Publish clothing designs directly without waiting for moderation.
     default: op
   cityswag.admin:
-    description: Allows syncing Nexo packs, revoking designs, and reloading CitySwag.
+    description: Sync Nexo packs, revoke designs, manage any factory line, and reload configuration.
     default: op

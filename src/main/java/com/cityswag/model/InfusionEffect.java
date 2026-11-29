@@ -1,0 +1,15 @@
+package com.cityswag.model;
+
+public enum InfusionEffect {
+    OXYGEN_EFFICIENCY,
+    SWIM_SPEED,
+    THERMAL_INSULATION,
+    STAMINA_CONSERVATION,
+    FALL_CUSHION,
+    STRIDE_SPEED,
+    SNEAK_SWIFTNESS,
+    STEP_BOOST,
+    DEEP_POCKETS,
+    PROJECTILE_LINING,
+    IMPACT_PADDING
+}

@@ -16,7 +16,9 @@ import java.util.Deque;
 import java.util.UUID;
 
 /**
- * Holds live state for a designer's active ArtMap-style easel session.
+ * Live state for a player's active easel drawing session.
+ * Supports 1px/2px brushes, flood fill, 2-click line, outline/filled rectangles,
+ * eyedropper, eraser, horizontal mirror symmetry, and Q-key undo/redo.
  */
 public class StudioSession {
     private final UUID designerUuid;
@@ -31,8 +33,12 @@ public class StudioSession {
     private final Deque<int[]> redoStack = new ArrayDeque<>();
 
     private DrawTool activeTool = DrawTool.BRUSH_1;
-    private int activeColorRgb = 0xEF4444; // Street Red default
+    private int activeColorRgb = 0xEF4444;
     private boolean mirrorEnabled = false;
+
+    // Anchor point for 2-click shape tools (LINE, RECT, FILLED_RECT)
+    private UvRegion anchorRegion;
+    private int[] shapeAnchorUv;
 
     public StudioSession(
             UUID designerUuid,
@@ -69,10 +75,6 @@ public class StudioSession {
         return mapView;
     }
 
-    public EaselRenderer getRenderer() {
-        return renderer;
-    }
-
     public MannequinPreview getMannequinPreview() {
         return mannequinPreview;
     }
@@ -83,6 +85,7 @@ public class StudioSession {
 
     public void setActiveTool(DrawTool tool) {
         this.activeTool = tool;
+        clearShapeAnchor();
         refreshVisuals(false);
     }
 
@@ -104,6 +107,15 @@ public class StudioSession {
         refreshVisuals(false);
     }
 
+    public int[] getShapeAnchorUv() {
+        return shapeAnchorUv;
+    }
+
+    public void clearShapeAnchor() {
+        this.anchorRegion = null;
+        this.shapeAnchorUv = null;
+    }
+
     public void pushUndoSnapshot() {
         undoStack.push(Arrays.copyOf(design.getPixels(), ClothingDesign.PIXEL_COUNT));
         while (undoStack.size() > maxUndo) {
@@ -113,17 +125,21 @@ public class StudioSession {
     }
 
     public boolean undo() {
+        clearShapeAnchor();
         if (undoStack.isEmpty()) return false;
         redoStack.push(Arrays.copyOf(design.getPixels(), ClothingDesign.PIXEL_COUNT));
         design.setPixels(undoStack.pop());
+        design.setPrimaryColorRgb(design.computeDominantRgb());
         refreshVisuals(true);
         return true;
     }
 
     public boolean redo() {
+        clearShapeAnchor();
         if (redoStack.isEmpty()) return false;
         undoStack.push(Arrays.copyOf(design.getPixels(), ClothingDesign.PIXEL_COUNT));
         design.setPixels(redoStack.pop());
+        design.setPrimaryColorRgb(design.computeDominantRgb());
         refreshVisuals(true);
         return true;
     }
@@ -135,10 +151,6 @@ public class StudioSession {
         }
     }
 
-    /**
-     * Raycasts from the player's eye line onto the easel ItemFrame's 1x1 plane
-     * and returns the exact 128x128 MapCanvas coordinate, or null if missed.
-     */
     public int[] raycastCanvas(Player player) {
         if (!easelFrame.isValid()) return null;
         BlockFace facing = easelFrame.getFacing();
@@ -146,7 +158,6 @@ public class StudioSession {
         if (normal.lengthSquared() == 0) return null;
 
         Location frameLoc = easelFrame.getLocation();
-        // Plane sits slightly in front of the wall face
         Vector planePoint = frameLoc.toVector();
         Vector eye = player.getEyeLocation().toVector();
         Vector dir = player.getEyeLocation().getDirection().normalize();
@@ -157,35 +168,28 @@ public class StudioSession {
         double t = planePoint.clone().subtract(eye).dot(normal) / denom;
         if (t < 0 || t > 6.5) return null;
 
-        Vector hit = eye.clone().add(dir.multiply(t));
-        Vector rel = hit.subtract(planePoint);
+        Vector rel = eye.clone().add(dir.multiply(t)).subtract(planePoint);
 
-        // Local horizontal right axis when looking AT the frame (opposite of facing)
-        double u;
-        switch (facing) {
-            case NORTH -> u = 0.5 - rel.getX();
-            case SOUTH -> u = 0.5 + rel.getX();
-            case EAST -> u = 0.5 - rel.getZ();
-            case WEST -> u = 0.5 + rel.getZ();
-            default -> {
-                return null;
-            }
-        }
+        double u = switch (facing) {
+            case NORTH -> 0.5 - rel.getX();
+            case SOUTH -> 0.5 + rel.getX();
+            case EAST -> 0.5 - rel.getZ();
+            case WEST -> 0.5 + rel.getZ();
+            default -> -1.0;
+        };
         double v = 0.5 - rel.getY();
 
-        if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) {
-            return null;
-        }
+        if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return null;
         int mx = Math.min(127, Math.max(0, (int) (u * 128.0)));
         int my = Math.min(127, Math.max(0, (int) (v * 128.0)));
         return new int[]{mx, my};
     }
 
     /**
-     * Applies the active tool at the given 128x128 canvas pixel.
-     * Returns true if pixels were modified (or color picked).
+     * Applies the active tool. Returns true if canvas changed (or anchor/eyedropper updated).
      */
     public boolean applyToolAtCanvas(int mx, int my, boolean forceEyedropper) {
+        if (design.isLocked()) return false;
         UvRegion region = design.getSlot().findRegionAtCanvas(mx, my);
         if (region == null) return false;
 
@@ -205,20 +209,41 @@ public class StudioSession {
             return false;
         }
 
+        // Two-click shape tools: first click sets anchor within the region
+        if (tool == DrawTool.LINE || tool == DrawTool.RECT || tool == DrawTool.FILLED_RECT) {
+            if (shapeAnchorUv == null || anchorRegion != region) {
+                anchorRegion = region;
+                shapeAnchorUv = new int[]{ux, uy};
+                refreshVisuals(false);
+                return true;
+            }
+            int x0 = shapeAnchorUv[0];
+            int y0 = shapeAnchorUv[1];
+            clearShapeAnchor();
+
+            pushUndoSnapshot();
+            int paintArgb = 0xFF000000 | activeColorRgb;
+            if (tool == DrawTool.LINE) {
+                drawLine(region, x0, y0, ux, uy, paintArgb);
+            } else {
+                drawRect(region, x0, y0, ux, uy, paintArgb, tool == DrawTool.FILLED_RECT);
+            }
+            design.setPrimaryColorRgb(design.computeDominantRgb());
+            refreshVisuals(true);
+            return true;
+        }
+
         pushUndoSnapshot();
         int paintArgb = (tool == DrawTool.ERASER) ? 0x00000000 : (0xFF000000 | activeColorRgb);
 
         switch (tool) {
-            case BRUSH_1, ERASER -> {
-                paintPixel(region, ux, uy, paintArgb);
-            }
+            case BRUSH_1, ERASER -> paintPixel(region, ux, uy, paintArgb);
             case BRUSH_2 -> {
                 for (int dy = 0; dy <= 1; dy++) {
                     for (int dx = 0; dx <= 1; dx++) {
                         int tx = ux + dx;
                         int ty = uy + dy;
-                        if (tx >= region.uvX() && tx < region.uvX() + region.uvWidth()
-                                && ty >= region.uvY() && ty < region.uvY() + region.uvHeight()) {
+                        if (inRegion(region, tx, ty)) {
                             paintPixel(region, tx, ty, paintArgb);
                         }
                     }
@@ -236,6 +261,52 @@ public class StudioSession {
         design.setPrimaryColorRgb(design.computeDominantRgb());
         refreshVisuals(true);
         return true;
+    }
+
+    private void drawLine(UvRegion region, int x0, int y0, int x1, int y1, int argb) {
+        int dx = Math.abs(x1 - x0);
+        int dy = -Math.abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy;
+        int cx = x0, cy = y0;
+
+        while (true) {
+            if (inRegion(region, cx, cy)) {
+                paintPixel(region, cx, cy, argb);
+            }
+            if (cx == x1 && cy == y1) break;
+            int e2 = 2 * err;
+            if (e2 >= dy) {
+                err += dy;
+                cx += sx;
+            }
+            if (e2 <= dx) {
+                err += dx;
+                cy += sy;
+            }
+        }
+    }
+
+    private void drawRect(UvRegion region, int x0, int y0, int x1, int y1, int argb, boolean filled) {
+        int minX = Math.min(x0, x1);
+        int maxX = Math.max(x0, x1);
+        int minY = Math.min(y0, y1);
+        int maxY = Math.max(y0, y1);
+
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                boolean border = (x == minX || x == maxX || y == minY || y == maxY);
+                if ((filled || border) && inRegion(region, x, y)) {
+                    paintPixel(region, x, y, argb);
+                }
+            }
+        }
+    }
+
+    private boolean inRegion(UvRegion region, int ux, int uy) {
+        return ux >= region.uvX() && ux < region.uvX() + region.uvWidth()
+                && uy >= region.uvY() && uy < region.uvY() + region.uvHeight();
     }
 
     private void paintPixel(UvRegion region, int ux, int uy, int argb) {
@@ -260,8 +331,7 @@ public class StudioSession {
 
         while (!queue.isEmpty()) {
             int[] cur = queue.poll();
-            int x = cur[0];
-            int y = cur[1];
+            int x = cur[0], y = cur[1];
             if (x < minX || x > maxX || y < minY || y > maxY) continue;
             if (visited[x - minX][y - minY]) continue;
             if (design.getPixel(x, y) != target) continue;

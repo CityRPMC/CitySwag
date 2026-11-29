@@ -3,12 +3,15 @@ package com.cityswag.studio;
 import com.cityswag.CitySwagPlugin;
 import com.cityswag.item.ClothingItemFactory;
 import com.cityswag.model.ClothingDesign;
+import com.cityswag.model.DesignStatus;
 import com.cityswag.model.GarmentTemplate;
 import com.cityswag.storage.DatabaseManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -20,13 +23,14 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Orchestrates active ArtMap-style studio sessions, crash-safe inventory snapshots,
- * studio hotbar assignment, and distance watchdogs.
+ * Manages active easel drawing sessions, pooled MapView reuse, moderator 3D previews,
+ * and crash-safe player inventory snapshots.
  */
 public class StudioManager {
     private final CitySwagPlugin plugin;
     private final Map<UUID, StudioSession> activeSessions = new ConcurrentHashMap<>();
     private final Map<UUID, ItemFrame> pendingEaselSelection = new ConcurrentHashMap<>();
+    private final Map<UUID, MannequinPreview> moderatorPreviews = new ConcurrentHashMap<>();
 
     public StudioManager(CitySwagPlugin plugin) {
         this.plugin = plugin;
@@ -46,11 +50,24 @@ public class StudioManager {
                 if (!session.getEaselFrame().isValid()
                         || !p.getWorld().equals(session.getEaselFrame().getWorld())
                         || p.getLocation().distanceSquared(session.getEaselFrame().getLocation()) > maxDistSq) {
-                    p.sendMessage(Component.text("Left easel range — your draft has been saved.", NamedTextColor.YELLOW));
+                    p.sendMessage(Component.text("Left easel range. Draft saved.", NamedTextColor.YELLOW));
                     endSession(p.getUniqueId(), true);
                 }
             }
         }, 20L, 20L);
+    }
+
+    public int getMaxDraftSlots(Player player) {
+        int base = plugin.getConfig().getInt("studio.default-draft-slots", 5);
+        int ceiling = plugin.getConfig().getInt("studio.max-draft-slots", 20);
+        int best = base;
+        for (int n = ceiling; n > base; n--) {
+            if (player.hasPermission("cityswag.drafts." + n)) {
+                best = n;
+                break;
+            }
+        }
+        return best;
     }
 
     public void setPendingEasel(Player player, ItemFrame frame) {
@@ -84,8 +101,8 @@ public class StudioManager {
 
     public ClothingDesign createNewDraft(Player designer, GarmentTemplate template) {
         String id = "cs_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        String defaultBrand = plugin.getConfig().getString("branding.default-brand", "CitySwag Atelier");
-        String defaultCollection = plugin.getConfig().getString("branding.default-collection", "Season 1");
+        String defaultBrand = plugin.getConfig().getString("branding.default-brand", "Independent");
+        String defaultCollection = plugin.getConfig().getString("branding.default-collection", "Core Line");
         int[] pixels = template.generatePixels();
         long now = System.currentTimeMillis();
 
@@ -100,9 +117,11 @@ public class StudioManager {
                 0xA06540,
                 0,
                 0,
+                0,
+                DesignStatus.DRAFT,
                 false,
-                false,
-                false,
+                0,
+                0,
                 pixels,
                 now,
                 now
@@ -113,27 +132,35 @@ public class StudioManager {
     }
 
     public void startSession(Player player, ItemFrame easelFrame, ClothingDesign design) {
+        dismissModeratorPreview(player.getUniqueId());
+
+        if (design.isLocked()) {
+            player.sendMessage(Component.text("This design has already been produced and cannot be edited.", NamedTextColor.RED));
+            return;
+        }
+        int maxConcurrent = plugin.getConfig().getInt("studio.max-concurrent-drawers", 12);
+        if (!isInStudio(player.getUniqueId()) && activeSessions.size() >= maxConcurrent) {
+            player.sendMessage(Component.text("All studio slots are busy (" + maxConcurrent + " active). Try again shortly.", NamedTextColor.RED));
+            return;
+        }
         if (isInStudio(player.getUniqueId())) {
             endSession(player.getUniqueId(), true);
         }
         if (getSessionByEasel(easelFrame.getUniqueId()) != null) {
-            player.sendMessage(Component.text("Another designer is currently using this easel.", NamedTextColor.RED));
+            player.sendMessage(Component.text("Someone else is using this easel.", NamedTextColor.RED));
             return;
         }
 
-        // 1. Crash-safe inventory backup
         byte[] invBytes = ItemStack.serializeItemsAsBytes(player.getInventory().getContents());
         plugin.getDatabaseManager().saveInventorySnapshot(player.getUniqueId(), invBytes);
 
-        // 2. Create MapView and mount on the easel ItemFrame
-        MapView mapView = Bukkit.createMap(easelFrame.getWorld());
+        MapView mapView = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
         ItemStack mapItem = new ItemStack(Material.FILLED_MAP);
         MapMeta mapMeta = (MapMeta) mapItem.getItemMeta();
         mapMeta.setMapView(mapView);
         mapItem.setItemMeta(mapMeta);
         easelFrame.setItem(mapItem, false);
 
-        // 3. Spawn live client-side 3D TextDisplay mannequin preview
         MannequinPreview mannequin = null;
         if (plugin.getConfig().getBoolean("studio.mannequin-preview-enabled", true)) {
             mannequin = new MannequinPreview(plugin, player, easelFrame.getLocation(), easelFrame.getFacing());
@@ -151,12 +178,11 @@ public class StudioManager {
         );
         activeSessions.put(player.getUniqueId(), session);
 
-        // 4. Equip studio hotbar tools
         equipStudioHotbar(player);
         session.refreshVisuals(true);
 
-        player.sendMessage(Component.text("Entered CitySwag Studio! ", NamedTextColor.GOLD)
-                .append(Component.text("Right-click the easel to paint, Left-click to eyedropper. Sneak + click mannequin tool to rotate.", NamedTextColor.GRAY)));
+        player.sendMessage(Component.text("Studio active. ", NamedTextColor.GOLD)
+                .append(Component.text("Right-click easel to draw, Left-click to pick color, press Q to undo.", NamedTextColor.GRAY)));
     }
 
     private void equipStudioHotbar(Player player) {
@@ -164,32 +190,36 @@ public class StudioManager {
         ClothingItemFactory f = plugin.getItemFactory();
 
         player.getInventory().setItem(0, f.createStudioTool(
-                Material.FEATHER, "brush_1", "Fine Brush (1px)", NamedTextColor.AQUA,
-                "Right-click easel to paint 1 pixel.", "Left-click easel to eyedropper."));
+                Material.FEATHER, "brush_1", "1px Brush", NamedTextColor.AQUA,
+                "Right-click easel: paint 1 pixel.", "Left-click easel: eyedropper."));
         player.getInventory().setItem(1, f.createStudioTool(
-                Material.BRUSH, "brush_2", "Wide Brush (2px)", NamedTextColor.AQUA,
-                "Right-click easel to paint 2x2 pixels."));
+                Material.BRUSH, "brush_2", "2px Brush", NamedTextColor.AQUA,
+                "Right-click easel: paint 2x2 pixels."));
         player.getInventory().setItem(2, f.createStudioTool(
                 Material.WATER_BUCKET, "fill", "Fill Bucket", NamedTextColor.BLUE,
-                "Right-click a region to flood-fill."));
+                "Right-click a UV panel to flood-fill."));
         player.getInventory().setItem(3, f.createStudioTool(
-                Material.SPONGE, "eraser", "Eraser", NamedTextColor.RED,
-                "Right-click easel to erase to transparent."));
+                Material.BLAZE_ROD, "shapes", "Shape Tool (Line / Box)", NamedTextColor.GOLD,
+                "Sneak + Right-click air: cycle Line, Outline Box, Filled Box.",
+                "Click two points inside a UV panel to draw."));
         player.getInventory().setItem(4, f.createStudioTool(
-                Material.RED_DYE, "palette", "Color Palette & Hex", NamedTextColor.LIGHT_PURPLE,
-                "Right-click to open Color Swatches or enter a #HEX code."));
+                Material.SPONGE, "eraser", "Eraser", NamedTextColor.RED,
+                "Right-click easel: clear pixel to transparent."));
         player.getInventory().setItem(5, f.createStudioTool(
-                Material.AMETHYST_SHARD, "mirror", "Toggle Symmetry / Rotate 3D", NamedTextColor.YELLOW,
-                "Right-click: Toggle horizontal mirror symmetry.", "Left-click: Rotate 3D mannequin 45°."));
+                Material.RED_DYE, "palette", "Color Palette", NamedTextColor.LIGHT_PURPLE,
+                "Right-click: swatches, saved colors, or #HEX input."));
         player.getInventory().setItem(6, f.createStudioTool(
-                Material.SPECTRAL_ARROW, "undo_redo", "Undo / Redo", NamedTextColor.GOLD,
-                "Right-click: Undo last stroke.", "Left-click: Redo."));
+                Material.AMETHYST_SHARD, "mirror", "Symmetry & 3D Turn", NamedTextColor.YELLOW,
+                "Right-click: toggle horizontal symmetry.",
+                "Left-click: rotate 3D mannequin 45 degrees."));
         player.getInventory().setItem(7, f.createStudioTool(
-                Material.SPYGLASS, "web_preview", "Web 3D Preview Link", NamedTextColor.GREEN,
-                "Right-click to get a live 3D web preview link."));
+                Material.SPYGLASS, "web_preview", "Web Preview & Redo", NamedTextColor.GREEN,
+                "Right-click: open Web 3D Preview link.",
+                "Left-click: redo last undone stroke (Q = undo)."));
         player.getInventory().setItem(8, f.createStudioTool(
-                Material.EMERALD, "publish_exit", "Publish / Save & Exit", NamedTextColor.GREEN,
-                "Right-click: Open Publish & Save menu.", "Left-click: Save draft & exit studio."));
+                Material.EMERALD, "publish_exit", "Publish or Save", NamedTextColor.GREEN,
+                "Right-click: submit/publish menu.",
+                "Left-click: save draft and exit studio."));
 
         player.getInventory().setHeldItemSlot(0);
     }
@@ -204,6 +234,7 @@ public class StudioManager {
             if (session.getEaselFrame().isValid()) {
                 session.getEaselFrame().setItem(null, false);
             }
+            plugin.getDatabaseManager().releaseEaselMap(session.getMapView());
             session.cleanup();
         }
 
@@ -211,6 +242,28 @@ public class StudioManager {
         if (player != null && player.isOnline()) {
             restoreInventoryIfPresent(player);
         }
+    }
+
+    // ---- Moderator 3D Mannequin Inspection ----
+
+    public void showModeratorPreview(Player moderator, ClothingDesign design) {
+        dismissModeratorPreview(moderator.getUniqueId());
+        BlockFace face = moderator.getFacing().getOppositeFace();
+        Location frontLoc = moderator.getLocation().getBlock().getRelative(moderator.getFacing(), 2).getLocation();
+        MannequinPreview preview = new MannequinPreview(plugin, moderator, frontLoc, face);
+        preview.spawn(design);
+        moderatorPreviews.put(moderator.getUniqueId(), preview);
+        moderator.sendMessage(Component.text("Previewing '" + design.getName() + "' by " + design.getDesignerName()
+                + ". Sneak to close preview.", NamedTextColor.AQUA));
+    }
+
+    public boolean dismissModeratorPreview(UUID uuid) {
+        MannequinPreview prev = moderatorPreviews.remove(uuid);
+        if (prev != null) {
+            prev.destroy();
+            return true;
+        }
+        return false;
     }
 
     public void restoreInventoryIfPresent(Player player) {
@@ -231,6 +284,9 @@ public class StudioManager {
     public void shutdownAll() {
         for (UUID uuid : activeSessions.keySet().toArray(new UUID[0])) {
             endSession(uuid, true);
+        }
+        for (UUID uuid : moderatorPreviews.keySet().toArray(new UUID[0])) {
+            dismissModeratorPreview(uuid);
         }
     }
 }

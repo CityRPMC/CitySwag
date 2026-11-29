@@ -24,9 +24,11 @@ import org.bukkit.event.player.*;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.UUID;
+
 /**
- * Handles placing/breaking Design Easels, painting on the MapCanvas,
- * studio hotbar tool actions, and crash-safe inventory recovery.
+ * Handles easel placement/removal, canvas raycast clicks, Q-key quick undo,
+ * shape tool cycling, moderator preview dismissal, and crash-safe inventory recovery.
  */
 public class EaselListener implements Listener {
     private final CitySwagPlugin plugin;
@@ -40,13 +42,11 @@ public class EaselListener implements Listener {
         if (!(event.getEntity() instanceof ItemFrame frame)) return;
         Player player = event.getPlayer();
         if (player == null) return;
+        if (!plugin.getItemFactory().isEaselItem(event.getItemStack())) return;
 
-        ItemStack used = event.getItemStack();
-        if (!plugin.getItemFactory().isEaselItem(used)) return;
-
-        if (!player.hasPermission("cityswag.designer")) {
+        if (!player.hasPermission("cityswag.draw")) {
             event.setCancelled(true);
-            player.sendMessage(Component.text("You don't have permission to place a CitySwag Design Easel.", NamedTextColor.RED));
+            player.sendMessage(Component.text("You don't have permission to place a Design Easel.", NamedTextColor.RED));
             return;
         }
 
@@ -62,7 +62,7 @@ public class EaselListener implements Listener {
                 frame.getFacing(),
                 player.getUniqueId()
         ));
-        player.sendMessage(Component.text("Placed CitySwag Design Easel! Right-click it to open the studio.", NamedTextColor.GREEN));
+        player.sendMessage(Component.text("Easel placed. Right-click it to start designing.", NamedTextColor.GREEN));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -70,8 +70,7 @@ public class EaselListener implements Listener {
         if (!(event.getEntity() instanceof ItemFrame frame)) return;
         if (!plugin.getDatabaseManager().isEasel(frame.getUniqueId())) return;
 
-        StudioSession active = plugin.getStudioManager().getSessionByEasel(frame.getUniqueId());
-        if (active != null) {
+        if (plugin.getStudioManager().getSessionByEasel(frame.getUniqueId()) != null) {
             event.setCancelled(true);
             return;
         }
@@ -83,7 +82,7 @@ public class EaselListener implements Listener {
         frame.getWorld().dropItemNaturally(frame.getLocation(), plugin.getItemFactory().createEaselItem());
 
         if (event instanceof HangingBreakByEntityEvent byEntity && byEntity.getRemover() instanceof Player p) {
-            p.sendMessage(Component.text("Picked up CitySwag Design Easel.", NamedTextColor.YELLOW));
+            p.sendMessage(Component.text("Picked up Design Easel.", NamedTextColor.GRAY));
         }
     }
 
@@ -103,8 +102,8 @@ public class EaselListener implements Listener {
             return;
         }
 
-        if (!player.hasPermission("cityswag.designer")) {
-            player.sendMessage(Component.text("Only whitelisted designers can use the CitySwag Studio.", NamedTextColor.RED));
+        if (!player.hasPermission("cityswag.draw")) {
+            player.sendMessage(Component.text("You don't have permission to use a Design Easel.", NamedTextColor.RED));
             return;
         }
 
@@ -121,7 +120,6 @@ public class EaselListener implements Listener {
         StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
         if (session != null && session.getEaselFrame().getUniqueId().equals(frame.getUniqueId())) {
             event.setCancelled(true);
-            // Left-click on easel = eyedropper!
             handleCanvasClick(player, session, true);
         }
     }
@@ -140,8 +138,7 @@ public class EaselListener implements Listener {
         boolean rightClick = event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK;
         boolean leftClick = event.getAction() == Action.LEFT_CLICK_AIR || event.getAction() == Action.LEFT_CLICK_BLOCK;
 
-        // If holding a drawing tool and aiming at the easel, paint directly!
-        if ((toolId.equals("brush_1") || toolId.equals("brush_2") || toolId.equals("fill") || toolId.equals("eraser"))) {
+        if (toolId.equals("brush_1") || toolId.equals("brush_2") || toolId.equals("fill") || toolId.equals("eraser")) {
             DrawTool mapped = switch (toolId) {
                 case "brush_2" -> DrawTool.BRUSH_2;
                 case "fill" -> DrawTool.FILL;
@@ -150,6 +147,29 @@ public class EaselListener implements Listener {
             };
             if (session.getActiveTool() != mapped) {
                 session.setActiveTool(mapped);
+            }
+            if (rightClick || leftClick) {
+                handleCanvasClick(player, session, leftClick);
+            }
+            return;
+        }
+
+        if (toolId.equals("shapes")) {
+            if (player.isSneaking() && rightClick) {
+                DrawTool next = switch (session.getActiveTool()) {
+                    case LINE -> DrawTool.RECT;
+                    case RECT -> DrawTool.FILLED_RECT;
+                    default -> DrawTool.LINE;
+                };
+                session.setActiveTool(next);
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.3f);
+                player.sendActionBar(Component.text("Shape mode: " + next.getDisplayName(), NamedTextColor.GOLD));
+                return;
+            }
+            if (session.getActiveTool() != DrawTool.LINE
+                    && session.getActiveTool() != DrawTool.RECT
+                    && session.getActiveTool() != DrawTool.FILLED_RECT) {
+                session.setActiveTool(DrawTool.LINE);
             }
             if (rightClick || leftClick) {
                 handleCanvasClick(player, session, leftClick);
@@ -167,39 +187,30 @@ public class EaselListener implements Listener {
                 if (rightClick) {
                     session.toggleMirror();
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, session.isMirrorEnabled() ? 1.4f : 0.9f);
-                    player.sendMessage(Component.text("Mirror Symmetry: ", NamedTextColor.GRAY)
-                            .append(Component.text(session.isMirrorEnabled() ? "ON" : "OFF",
-                                    session.isMirrorEnabled() ? NamedTextColor.GREEN : NamedTextColor.RED)));
+                    player.sendActionBar(Component.text("Symmetry: " + (session.isMirrorEnabled() ? "ON" : "OFF"),
+                            session.isMirrorEnabled() ? NamedTextColor.GREEN : NamedTextColor.GRAY));
                 } else if (leftClick && session.getMannequinPreview() != null) {
                     session.getMannequinPreview().rotate(45f);
                     player.playSound(player.getLocation(), Sound.ENTITY_ARMOR_STAND_PLACE, 0.5f, 1.3f);
                 }
             }
-            case "undo_redo" -> {
+            case "web_preview" -> {
                 if (rightClick) {
-                    if (session.undo()) {
-                        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 0.8f);
+                    String url = plugin.getWebPreviewServer().createPreviewUrl(session.getDesign());
+                    if (url == null) {
+                        player.sendMessage(Component.text("Web preview is disabled on this server.", NamedTextColor.RED));
                     } else {
-                        player.sendMessage(Component.text("Nothing to undo.", NamedTextColor.GRAY));
+                        player.sendMessage(Component.text("Web 3D Preview: ", NamedTextColor.GRAY)
+                                .append(Component.text("[Open in Browser]", NamedTextColor.AQUA)
+                                        .decorate(TextDecoration.UNDERLINED)
+                                        .clickEvent(ClickEvent.openUrl(url))));
                     }
                 } else if (leftClick) {
                     if (session.redo()) {
                         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
+                        player.sendActionBar(Component.text("Redid stroke.", NamedTextColor.AQUA));
                     } else {
-                        player.sendMessage(Component.text("Nothing to redo.", NamedTextColor.GRAY));
-                    }
-                }
-            }
-            case "web_preview" -> {
-                if (rightClick || leftClick) {
-                    String url = plugin.getWebPreviewServer().createPreviewUrl(session.getDesign());
-                    if (url == null) {
-                        player.sendMessage(Component.text("Web 3D Preview server is disabled in config.yml.", NamedTextColor.RED));
-                    } else {
-                        player.sendMessage(Component.text("Live 3D Web Preview: ", NamedTextColor.GREEN)
-                                .append(Component.text("[Click to Open in Browser]", NamedTextColor.AQUA)
-                                        .decorate(TextDecoration.UNDERLINED)
-                                        .clickEvent(ClickEvent.openUrl(url))));
+                        player.sendActionBar(Component.text("Nothing to redo.", NamedTextColor.GRAY));
                     }
                 }
             }
@@ -208,7 +219,7 @@ public class EaselListener implements Listener {
                     plugin.getMenuManager().openPublishMenu(player, session.getDesign());
                 } else if (leftClick) {
                     plugin.getStudioManager().endSession(player.getUniqueId(), true);
-                    player.sendMessage(Component.text("Saved draft and exited CitySwag Studio.", NamedTextColor.GREEN));
+                    player.sendMessage(Component.text("Draft saved.", NamedTextColor.GREEN));
                 }
             }
         }
@@ -227,6 +238,13 @@ public class EaselListener implements Listener {
             case "brush_2" -> session.setActiveTool(DrawTool.BRUSH_2);
             case "fill" -> session.setActiveTool(DrawTool.FILL);
             case "eraser" -> session.setActiveTool(DrawTool.ERASER);
+            case "shapes" -> {
+                if (session.getActiveTool() != DrawTool.LINE
+                        && session.getActiveTool() != DrawTool.RECT
+                        && session.getActiveTool() != DrawTool.FILLED_RECT) {
+                    session.setActiveTool(DrawTool.LINE);
+                }
+            }
         }
     }
 
@@ -237,18 +255,32 @@ public class EaselListener implements Listener {
         boolean changed = session.applyToolAtCanvas(canvasPt[0], canvasPt[1], forceEyedropper);
         if (changed) {
             if (forceEyedropper || session.getActiveTool() == DrawTool.EYEDROPPER) {
-                player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.5f, 1.5f);
-                player.sendMessage(Component.text("Picked color: " + PaletteUtil.toHex(session.getActiveColorRgb()), NamedTextColor.AQUA));
+                player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.4f, 1.5f);
+                player.sendActionBar(Component.text("Picked " + PaletteUtil.toHex(session.getActiveColorRgb()), NamedTextColor.AQUA));
+            } else if (session.getShapeAnchorUv() != null) {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.6f);
+                player.sendActionBar(Component.text("Anchor set. Click second point in the same panel.", NamedTextColor.AQUA));
             } else {
                 player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.25f, 1.8f);
             }
         }
     }
 
-    @EventHandler(ignoreCancelled = true)
-    public void onDropInStudio(PlayerDropItemEvent event) {
-        if (plugin.getStudioManager().isInStudio(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
+    /**
+     * DrawOnMap-style Q key quick-undo while inside the studio.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onQuickUndoDrop(PlayerDropItemEvent event) {
+        Player player = event.getPlayer();
+        StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
+        if (session == null) return;
+
+        event.setCancelled(true);
+        if (session.undo()) {
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 0.85f);
+            player.sendActionBar(Component.text("Rolled back last action.", NamedTextColor.YELLOW));
+        } else {
+            player.sendActionBar(Component.text("Nothing left to undo.", NamedTextColor.GRAY));
         }
     }
 
@@ -263,15 +295,24 @@ public class EaselListener implements Listener {
     public void onInventoryClickInStudio(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (!plugin.getStudioManager().isInStudio(player.getUniqueId())) return;
-        // Allow clicking inside CitySwag custom GUIs, block moving studio tools in player's own inventory
         if (event.getClickedInventory() != null && event.getClickedInventory().equals(player.getInventory())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
+    public void onModeratorSneakDismiss(PlayerToggleSneakEvent event) {
+        if (event.isSneaking() && plugin.getStudioManager().dismissModeratorPreview(event.getPlayer().getUniqueId())) {
+            event.getPlayer().sendActionBar(Component.text("Closed moderation preview.", NamedTextColor.GRAY));
+            plugin.getMenuManager().openModerationMenu(event.getPlayer(), 0);
+        }
+    }
+
+    @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        plugin.getStudioManager().endSession(event.getPlayer().getUniqueId(), true);
+        UUID uuid = event.getPlayer().getUniqueId();
+        plugin.getStudioManager().endSession(uuid, true);
+        plugin.getStudioManager().dismissModeratorPreview(uuid);
     }
 
     @EventHandler

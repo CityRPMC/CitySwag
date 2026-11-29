@@ -10,14 +10,15 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Protects CitySwag designer garments from cauldron washing, crafting-table re-dyeing,
- * anvil spoofing, and blocks equipping revoked designs.
+ * Prevents washing, re-dyeing, vanilla loom consumption, or anvil spoofing of CitySwag items,
+ * and blocks equipping revoked garments.
  */
 public class AntiTamperListener implements Listener {
     private final CitySwagPlugin plugin;
@@ -36,16 +37,16 @@ public class AntiTamperListener implements Listener {
         if (factory.isGarment(player.getInventory().getItemInMainHand())
                 || factory.isGarment(player.getInventory().getItemInOffHand())) {
             event.setCancelled(true);
-            player.sendMessage(Component.text("Designer garments cannot be washed in a cauldron.", NamedTextColor.RED));
+            player.sendMessage(Component.text("Custom garments cannot be washed in a cauldron.", NamedTextColor.RED));
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onCraftDye(PrepareItemCraftEvent event) {
+    public void onCraftTamper(PrepareItemCraftEvent event) {
         if (!plugin.getConfig().getBoolean("branding.anti-tamper", true)) return;
         ClothingItemFactory factory = plugin.getItemFactory();
         for (ItemStack item : event.getInventory().getMatrix()) {
-            if (factory.isGarment(item)) {
+            if (factory.isAnyCitySwagSpecial(item)) {
                 event.getInventory().setResult(null);
                 return;
             }
@@ -56,22 +57,31 @@ public class AntiTamperListener implements Listener {
     public void onAnvilTamper(PrepareAnvilEvent event) {
         if (!plugin.getConfig().getBoolean("branding.anti-tamper", true)) return;
         ClothingItemFactory factory = plugin.getItemFactory();
-        ItemStack first = event.getInventory().getFirstItem();
-        ItemStack second = event.getInventory().getSecondItem();
-        if (factory.isGarment(first) || factory.isGarment(second)) {
+        if (factory.isAnyCitySwagSpecial(event.getInventory().getFirstItem())
+                || factory.isAnyCitySwagSpecial(event.getInventory().getSecondItem())) {
             event.setResult(null);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVanillaLoomProtect(InventoryClickEvent event) {
+        if (event.getInventory().getType() != InventoryType.LOOM) return;
+        ClothingItemFactory factory = plugin.getItemFactory();
+        if (factory.isMasterPattern(event.getCursor())
+                || factory.getColorfastPigmentDye(event.getCursor()) != null
+                || (event.isShiftClick() && (factory.isMasterPattern(event.getCurrentItem())
+                || factory.getColorfastPigmentDye(event.getCurrentItem()) != null))) {
+            event.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEquipRevokedClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        ItemStack current = event.getCurrentItem();
-        ItemStack cursor = event.getCursor();
-        if (isRevokedGarment(current) || isRevokedGarment(cursor)) {
-            if (event.getSlotType() == org.bukkit.event.inventory.InventoryType.SlotType.ARMOR || event.isShiftClick()) {
+        if (isRevokedGarment(event.getCurrentItem()) || isRevokedGarment(event.getCursor())) {
+            if (event.getSlotType() == InventoryType.SlotType.ARMOR || event.isShiftClick()) {
                 event.setCancelled(true);
-                player.sendMessage(Component.text("This clothing design has been revoked by staff and cannot be worn.", NamedTextColor.RED));
+                player.sendMessage(Component.text("This clothing design was revoked by staff.", NamedTextColor.RED));
             }
         }
     }
@@ -80,7 +90,7 @@ public class AntiTamperListener implements Listener {
     public void onEquipRevokedInteract(PlayerInteractEvent event) {
         if (isRevokedGarment(event.getItem())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(Component.text("This clothing design has been revoked by staff and cannot be worn.", NamedTextColor.RED));
+            event.getPlayer().sendMessage(Component.text("This clothing design was revoked by staff.", NamedTextColor.RED));
         }
     }
 

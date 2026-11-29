@@ -1,9 +1,8 @@
-# ==============================================================================
-# CitySwag Configuration
-# ==============================================================================
+# CitySwag configuration (Paper / Purpur 26.3+)
+schema-version: 2
 
 database:
-  # Supported types: sqlite, mysql
+  # sqlite or mysql
   type: sqlite
   sqlite:
     file: cityswag.db
@@ -16,25 +15,51 @@ database:
     params: "useSSL=false&allowPublicKeyRetrieval=true"
 
 nexo:
-  # Namespace used inside the resource pack (assets/<namespace>/equipment/<id>.json)
   namespace: cityswag
-  # Path to Nexo's external_packs folder (relative to server root)
   external-pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
-  # Command dispatched when a manual or scheduled sync runs (no leading slash)
   sync-command: "nexo reload pack"
-  # Automatic sync interval in minutes (0 = disabled; sync only on /cityswag sync or server restart)
+  # 0 disables automatic pack reloads; run /swag sync or rely on scheduled restarts.
   auto-sync-interval-minutes: 0
-  # Only trigger auto-sync when at least one new/modified design is waiting
   auto-sync-only-if-dirty: true
 
-sewing:
-  # Vault currency fee per physical garment sewn (0 to disable)
-  vault-cost: 250.0
-  # Require matching vanilla leather armor piece in player's inventory when sewing
+studio:
+  max-concurrent-drawers: 12
+  default-draft-slots: 5
+  max-draft-slots: 20
+  max-saved-colors: 18
+  max-undo-steps: 40
+  max-distance: 7.0
+  # Minimum fraction (0.0-1.0) of front+back UV pixels that must be painted before publishing.
+  minimum-uv-coverage: 0.25
+  mannequin-preview-enabled: true
+  mannequin-offset-blocks: 1.45
+
+moderation:
+  enabled: true
+  max-pending-queue: 60
+
+recipes:
+  # Total dye items required per garment, apportioned by painted pixel colors in CIE LAB space.
+  dye-count:
+    helmet: 8
+    chestplate: 8
+    leggings: 8
+    boots: 8
+  # Any color bucket covering at least this share of painted pixels is guaranteed >= 1 dye.
+  accent-guarantee-threshold: 0.05
   require-leather-base: true
-  # Require extra leather items when sewing
-  extra-leather-cost: 2
-  # Optional custom armor defense attributes (set enabled: false for vanilla leather stats)
+  thread-string-cost: 4
+  raw-dye-quality: 60
+  colorfast-pigment-quality: 95
+  max-infusion-slots: 2
+
+tailoring:
+  vault-fee: 150.0
+  master-pattern-vault-fee: 400.0
+  master-copy-limit: 16
+  # Steam repair cost at a Loom to restore a garment to 100% Condition.
+  steam-repair-string-cost: 2
+  steam-repair-dye-cost: 1
   custom-attributes:
     enabled: false
     helmet-armor: 2.0
@@ -43,30 +68,38 @@ sewing:
     boots-armor: 2.0
     toughness: 0.0
 
-studio:
-  # Maximum undo history steps per active easel session
-  max-undo-steps: 40
-  # Maximum distance a designer can walk from their easel before auto-exiting
-  max-distance: 7.0
-  # Enable client-side PacketEvents 3D TextDisplay mannequin next to easel
-  mannequin-preview-enabled: true
-  # Offset of the 3D mannequin to the right of the easel (in blocks)
-  mannequin-offset-blocks: 1.45
+factory:
+  # Rotatable horizontal layout: Input Barrel (-1,0,0) -> Loom (0,0,0) -> Output Barrel (1,0,0)
+  scan-interval-ticks: 20
+  processing-seconds: 45
+  calibrated-batches-per-run: 8
+  calibration-string-cost: 8
+  calibration-copper-cost: 4
+
+condition:
+  enabled: true
+  # Base hits absorbed per 1% Condition lost (Refined/Prime degrade up to 2x slower).
+  hits-per-point: 4
+  worn-threshold: 50
+  tattered-threshold: 15
+
+synergy:
+  # Wearing 4 pieces from the same Brand + Collection multiplies active infusion strengths.
+  full-collection-multiplier: 1.10
+
+branding:
+  default-brand: "Independent"
+  default-collection: "Core Line"
+  anti-tamper: true
 
 web-preview:
-  # Lightweight embedded HTTP server for live 3D draft preview on your website
   enabled: true
   bind-host: "0.0.0.0"
   port: 8765
-  # Public base URL sent in chat links (e.g. "https://preview.yourserver.com" or "http://your-ip:8765")
   public-base-url: "http://localhost:8765"
-  # How long a draft preview token stays valid (in minutes)
   token-ttl-minutes: 60
-  # CORS Allow-Origin header for embedding into your website
   cors-origin: "*"
 
-branding:
-  default-brand: "CitySwag Atelier"
-  default-collection: "Season 1"
-  # Prevent washing in cauldrons, re-dyeing in crafting tables, or anvil renaming
-  anti-tamper: true
+discord:
+  webhook-enabled: false
+  webhook-url: ""

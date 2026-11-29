@@ -1,16 +1,17 @@
 package com.cityswag;
 
-import com.cityswag.model.ClothingDesign;
-import com.cityswag.model.GarmentSlot;
-import com.cityswag.model.GarmentTemplate;
-import com.cityswag.model.UvRegion;
+import com.cityswag.model.*;
 import com.cityswag.nexo.NexoPackExporter;
+import com.cityswag.recipe.DyeRecipeCalculator;
 import com.cityswag.studio.PaletteUtil;
+import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,7 +20,7 @@ class CitySwagCoreTest {
 
     @Test
     void uvRegionCanvasMappingAndMirroring() {
-        UvRegion front = GarmentSlot.CHESTPLATE.getRegions().get(0);
+        UvRegion front = GarmentSlot.CHESTPLATE.getRegions().getFirst();
         assertEquals("FRONT", front.label());
 
         int[] uv = front.canvasToUv(front.canvasX(), front.canvasY());
@@ -32,33 +33,73 @@ class CitySwagCoreTest {
     }
 
     @Test
-    void designPixelSerializationAndPngExport() throws Exception {
+    void proportionalDyeApportionmentSumsToExactBudget() {
+        int[] pixels = new int[ClothingDesign.PIXEL_COUNT];
+        // 60% crimson (120 px), 25% off-white (50 px), 15% black (30 px) -> 200 painted pixels
+        for (int i = 0; i < 120; i++) pixels[i] = 0xFFB02E26;
+        for (int i = 120; i < 170; i++) pixels[i] = 0xFFF9FFFE;
+        for (int i = 170; i < 200; i++) pixels[i] = 0xFF1D1D21;
+
+        Map<Material, Integer> recipe = DyeRecipeCalculator.calculate(pixels, 8, 0.05);
+        int sum = recipe.values().stream().mapToInt(Integer::intValue).sum();
+        assertEquals(8, sum);
+        assertEquals(5, recipe.get(Material.RED_DYE));
+        assertEquals(2, recipe.get(Material.WHITE_DYE));
+        assertEquals(1, recipe.get(Material.BLACK_DYE));
+
+        // 12-color stress test: still sums strictly to 8
+        int[] manyColors = new int[ClothingDesign.PIXEL_COUNT];
+        for (int i = 0; i < 120; i++) {
+            manyColors[i] = 0xFF000000 | PaletteUtil.SWATCHES.get(i % 12).rgb();
+        }
+        Map<Material, Integer> multiRecipe = DyeRecipeCalculator.calculate(manyColors, 8, 0.05);
+        assertEquals(8, multiRecipe.values().stream().mapToInt(Integer::intValue).sum());
+    }
+
+    @Test
+    void qualityTiersAndInfusionScaling() {
+        assertEquals(QualityTier.RUINED, QualityTier.fromScore(0));
+        assertEquals(QualityTier.ROUGH, QualityTier.fromScore(49));
+        assertEquals(QualityTier.STANDARD, QualityTier.fromScore(50));
+        assertEquals(QualityTier.REFINED, QualityTier.fromScore(80));
+        assertEquals(QualityTier.PRIME, QualityTier.fromScore(95));
+
+        InfusionDefinition gill = new InfusionDefinition(
+                "gill_weave", "Gill Weave", true, "icefish", Material.PRISMARINE_CRYSTALS,
+                1, InfusionEffect.OXYGEN_EFFICIENCY, 0.06, 0.15, "-%value%% air loss");
+        assertEquals(0.0, gill.potencyForQuality(0), 1e-6);
+        assertEquals(0.06, gill.potencyForQuality(1), 1e-6);
+        assertEquals(0.15, gill.potencyForQuality(100), 1e-6);
+
+        InfusionDefinition cargo = new InfusionDefinition(
+                "cargo", "Cargo Rigging", false, "", Material.LEATHER,
+                4, InfusionEffect.DEEP_POCKETS, 3.0, 9.0, "%slots% slots");
+        assertEquals(0, cargo.pocketSlotsForQuality(0));
+        assertEquals(3, cargo.pocketSlotsForQuality(1));
+        assertEquals(9, cargo.pocketSlotsForQuality(100));
+    }
+
+    @Test
+    void designCoverageImmutabilityAndPngExport() throws Exception {
         int[] hoodie = GarmentTemplate.HOODIE.generatePixels();
         ClothingDesign design = new ClothingDesign(
-                "cs_test01",
-                "Midnight Hoodie",
-                "CitySwag",
-                "Season 1",
-                UUID.randomUUID(),
-                "Tester",
-                GarmentSlot.CHESTPLATE,
-                0x2E3440,
-                25,
-                0,
-                true,
-                false,
-                false,
-                hoodie,
-                1000L,
-                1000L
+                "cs_test01", "Midnight Hoodie", "CitySwag", "Season 1",
+                UUID.randomUUID(), "Tester", GarmentSlot.CHESTPLATE,
+                0x2E3440, 25, 0, 0, DesignStatus.APPROVED, false, 0, 0,
+                hoodie, 1000L, 1000L
         );
 
-        byte[] raw = design.serializePixels();
-        int[] restored = ClothingDesign.deserializePixels(raw);
-        assertArrayEquals(hoodie, restored);
+        assertTrue(design.computeUvCoverage() > 0.90);
+        assertFalse(design.isLocked());
 
-        int dominant = design.computeDominantRgb();
-        assertNotEquals(0, dominant);
+        // Once 1 copy is minted, pixels and edition cap lock permanently
+        design.setMintedCount(1);
+        assertTrue(design.isLocked());
+        int originalPixel = design.getPixel(20, 20);
+        design.setPixel(20, 20, 0xFFFF00FF);
+        assertEquals(originalPixel, design.getPixel(20, 20));
+        design.setMaxEditions(999);
+        assertEquals(25, design.getMaxEditions());
 
         byte[] pngBytes = NexoPackExporter.renderToPngBytes(design.getPixels());
         BufferedImage img = ImageIO.read(new ByteArrayInputStream(pngBytes));
@@ -68,10 +109,14 @@ class CitySwagCoreTest {
     }
 
     @Test
-    void hexParsing() {
-        assertEquals(0xFF55AA, PaletteUtil.parseHex("#FF55AA"));
-        assertEquals(0x00FF00, PaletteUtil.parseHex("00ff00"));
-        assertEquals(-1, PaletteUtil.parseHex("not-a-hex"));
-        assertEquals("#FF55AA", PaletteUtil.toHex(0xFF55AA));
+    void factoryOrientationRotation() {
+        FactoryMachine.BlockKey center = new FactoryMachine.BlockKey("world", 10, 64, 20);
+        FactoryMachine north = new FactoryMachine(center, UUID.randomUUID(), BlockFace.NORTH, 90, 8, "", 0, "", 0, null);
+        assertEquals(new FactoryMachine.BlockKey("world", 9, 64, 20), north.inputBarrelKey());
+        assertEquals(new FactoryMachine.BlockKey("world", 11, 64, 20), north.outputBarrelKey());
+
+        FactoryMachine east = new FactoryMachine(center, UUID.randomUUID(), BlockFace.EAST, 90, 8, "", 0, "", 0, null);
+        assertEquals(new FactoryMachine.BlockKey("world", 10, 64, 19), east.inputBarrelKey());
+        assertEquals(new FactoryMachine.BlockKey("world", 10, 64, 21), east.outputBarrelKey());
     }
 }

@@ -1,0 +1,120 @@
+# Functional garment infusions.
+# `source` may be `nexo` (any Nexo item ID) or `vanilla` (any Material name).
+# Potency scales linearly from `min-value` (Rough, quality 1) to `max-value` (Prime, quality 100).
+# Ruined (quality 0) grants no infusion bonus.
+
+infusions:
+  gill_weave:
+    name: "Gill Weave"
+    source: nexo
+    item: icefish
+    fallback-vanilla: PRISMARINE_CRYSTALS
+    amount: 1
+    effect: OXYGEN_EFFICIENCY
+    min-value: 0.06
+    max-value: 0.15
+    unit: "-%value%% air loss underwater"
+
+  current_lining:
+    name: "Current Lining"
+    source: nexo
+    item: gemfish
+    fallback-vanilla: HEART_OF_THE_SEA
+    amount: 1
+    effect: SWIM_SPEED
+    min-value: 0.06
+    max-value: 0.18
+    unit: "+%value%% swim speed"
+
+  waxed_shell:
+    name: "Waxed Shell"
+    source: nexo
+    item: tmls_cooking_oil
+    fallback-vanilla: HONEYCOMB
+    amount: 1
+    effect: THERMAL_INSULATION
+    min-value: 0.10
+    max-value: 0.28
+    unit: "-%value%% fire & freeze damage"
+
+  lunar_mesh:
+    name: "Lunar Mesh"
+    source: nexo
+    item: lunarsalt
+    fallback-vanilla: QUARTZ
+    amount: 2
+    effect: STAMINA_CONSERVATION
+    min-value: 0.08
+    max-value: 0.22
+    unit: "-%value%% sprint exhaustion"
+
+  pluto_sole:
+    name: "Cushioned Sole"
+    source: nexo
+    item: plutoleaf
+    fallback-vanilla: FEATHER
+    amount: 2
+    effect: FALL_CUSHION
+    min-value: 0.08
+    max-value: 0.24
+    unit: "-%value%% fall damage"
+
+  street_stride:
+    name: "Light Stride"
+    source: vanilla
+    item: SUGAR
+    amount: 4
+    effect: STRIDE_SPEED
+    min-value: 0.02
+    max-value: 0.07
+    unit: "+%value%% walk speed"
+
+  soft_tread:
+    name: "Soft Tread"
+    source: vanilla
+    item: GRAY_WOOL
+    amount: 2
+    effect: SNEAK_SWIFTNESS
+    min-value: 0.08
+    max-value: 0.25
+    unit: "+%value%% crouch speed"
+
+  high_step:
+    name: "Reinforced Gusset"
+    source: vanilla
+    item: RABBIT_FOOT
+    amount: 1
+    effect: STEP_BOOST
+    min-value: 0.20
+    max-value: 0.50
+    unit: "+%raw% step height"
+
+  cargo_rigging:
+    name: "Cargo Rigging"
+    source: vanilla
+    item: LEATHER
+    amount: 4
+    effect: DEEP_POCKETS
+    min-value: 3.0
+    max-value: 9.0
+    unit: "%slots% pocket slots (/swag pockets)"
+
+  kevlar_insert:
+    name: "Aramid Insert"
+    source: vanilla
+    item: IRON_INGOT
+    amount: 3
+    effect: PROJECTILE_LINING
+    min-value: 0.05
+    max-value: 0.14
+    unit: "-%value%% projectile damage"
+
+  padded_lining:
+    name: "Quilted Padding"
+    source: vanilla
+    item: PHANTOM_MEMBRANE
+    amount: 2
+    effect: IMPACT_PADDING
+    min-value: 0.04
+    max-value: 0.10
+    unit: "-%value%% melee & blast damage"

@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.UUID;
 
 /**
- * Represents a player-created clothing draft or published blueprint.
+ * Represents a clothing draft, pending moderation entry, or approved blueprint.
  */
 public class ClothingDesign {
     public static final int TEX_WIDTH = 64;
@@ -20,12 +20,14 @@ public class ClothingDesign {
     private String designerName;
     private final GarmentSlot slot;
     private int primaryColorRgb;
-    private int maxEditions; // 0 = unlimited
+    private int maxEditions; // 0 = unlimited (factory-eligible); >0 = Limited Edition (hand-tailored only)
     private int mintedCount;
-    private boolean published;
-    private boolean revoked;
+    private int masterCount;
+    private DesignStatus status;
     private boolean syncedToNexo;
-    private int[] pixels; // 64x32 ARGB
+    private int likes;
+    private int dislikes;
+    private int[] pixels;
     private final long createdAt;
     private long updatedAt;
 
@@ -40,9 +42,11 @@ public class ClothingDesign {
             int primaryColorRgb,
             int maxEditions,
             int mintedCount,
-            boolean published,
-            boolean revoked,
+            int masterCount,
+            DesignStatus status,
             boolean syncedToNexo,
+            int likes,
+            int dislikes,
             int[] pixels,
             long createdAt,
             long updatedAt
@@ -54,12 +58,14 @@ public class ClothingDesign {
         this.designerUuid = designerUuid;
         this.designerName = designerName;
         this.slot = slot;
-        this.primaryColorRgb = primaryColorRgb;
+        this.primaryColorRgb = primaryColorRgb & 0xFFFFFF;
         this.maxEditions = Math.max(0, maxEditions);
         this.mintedCount = Math.max(0, mintedCount);
-        this.published = published;
-        this.revoked = revoked;
+        this.masterCount = Math.max(0, masterCount);
+        this.status = status == null ? DesignStatus.DRAFT : status;
         this.syncedToNexo = syncedToNexo;
+        this.likes = Math.max(0, likes);
+        this.dislikes = Math.max(0, dislikes);
         this.pixels = (pixels != null && pixels.length == PIXEL_COUNT)
                 ? Arrays.copyOf(pixels, PIXEL_COUNT)
                 : new int[PIXEL_COUNT];
@@ -127,8 +133,14 @@ public class ClothingDesign {
     }
 
     public void setMaxEditions(int maxEditions) {
-        this.maxEditions = Math.max(0, maxEditions);
-        touch();
+        if (!isLocked()) {
+            this.maxEditions = Math.max(0, maxEditions);
+            touch();
+        }
+    }
+
+    public boolean isLimitedEdition() {
+        return maxEditions > 0;
     }
 
     public int getMintedCount() {
@@ -139,26 +151,40 @@ public class ClothingDesign {
         this.mintedCount = Math.max(0, mintedCount);
     }
 
+    public int getMasterCount() {
+        return masterCount;
+    }
+
+    public void setMasterCount(int masterCount) {
+        this.masterCount = Math.max(0, masterCount);
+    }
+
+    /**
+     * Once any garment or Master Pattern has been produced, the design's pixels and edition cap are permanently locked.
+     */
+    public boolean isLocked() {
+        return mintedCount > 0 || masterCount > 0;
+    }
+
     public boolean canMintMore() {
-        return published && !revoked && (maxEditions == 0 || mintedCount < maxEditions);
+        return status == DesignStatus.APPROVED && (maxEditions == 0 || mintedCount < maxEditions);
     }
 
-    public boolean isPublished() {
-        return published;
+    public DesignStatus getStatus() {
+        return status;
     }
 
-    public void setPublished(boolean published) {
-        this.published = published;
+    public void setStatus(DesignStatus status) {
+        this.status = status;
         touch();
+    }
+
+    public boolean isApproved() {
+        return status == DesignStatus.APPROVED;
     }
 
     public boolean isRevoked() {
-        return revoked;
-    }
-
-    public void setRevoked(boolean revoked) {
-        this.revoked = revoked;
-        touch();
+        return status == DesignStatus.REVOKED;
     }
 
     public boolean isSyncedToNexo() {
@@ -169,28 +195,48 @@ public class ClothingDesign {
         this.syncedToNexo = syncedToNexo;
     }
 
+    public int getLikes() {
+        return likes;
+    }
+
+    public int getDislikes() {
+        return dislikes;
+    }
+
+    public int getNetRating() {
+        return likes - dislikes;
+    }
+
+    public void setVotes(int likes, int dislikes) {
+        this.likes = Math.max(0, likes);
+        this.dislikes = Math.max(0, dislikes);
+    }
+
     public int[] getPixels() {
         return pixels;
     }
 
     public void setPixels(int[] newPixels) {
-        if (newPixels != null && newPixels.length == PIXEL_COUNT) {
+        if (!isLocked() && newPixels != null && newPixels.length == PIXEL_COUNT) {
             this.pixels = Arrays.copyOf(newPixels, PIXEL_COUNT);
             touch();
         }
     }
 
-    public int getPixel(int x, int y) {
-        if (x < 0 || x >= TEX_WIDTH || y < 0 || y >= TEX_HEIGHT) {
-            return 0;
+    public void clearPixels() {
+        if (!isLocked()) {
+            Arrays.fill(this.pixels, 0);
+            touch();
         }
+    }
+
+    public int getPixel(int x, int y) {
+        if (x < 0 || x >= TEX_WIDTH || y < 0 || y >= TEX_HEIGHT) return 0;
         return pixels[y * TEX_WIDTH + x];
     }
 
     public void setPixel(int x, int y, int argb) {
-        if (x < 0 || x >= TEX_WIDTH || y < 0 || y >= TEX_HEIGHT) {
-            return;
-        }
+        if (isLocked() || x < 0 || x >= TEX_WIDTH || y < 0 || y >= TEX_HEIGHT) return;
         pixels[y * TEX_WIDTH + x] = argb;
         touch();
     }
@@ -207,45 +253,56 @@ public class ClothingDesign {
         this.updatedAt = System.currentTimeMillis();
     }
 
+    /**
+     * Computes the fraction (0.0-1.0) of primary UV region pixels that are painted (alpha >= 128).
+     */
+    public double computeUvCoverage() {
+        int total = 0;
+        int painted = 0;
+        // First two regions of every GarmentSlot are the primary Front & Back faces
+        var regions = slot.getRegions();
+        int count = Math.min(2, regions.size());
+        for (int r = 0; r < count; r++) {
+            UvRegion reg = regions.get(r);
+            for (int dy = 0; dy < reg.uvHeight(); dy++) {
+                for (int dx = 0; dx < reg.uvWidth(); dx++) {
+                    total++;
+                    int argb = getPixel(reg.uvX() + dx, reg.uvY() + dy);
+                    if (((argb >>> 24) & 0xFF) >= 128) {
+                        painted++;
+                    }
+                }
+            }
+        }
+        return total == 0 ? 0.0 : (double) painted / total;
+    }
+
     public byte[] serializePixels() {
         ByteBuffer buf = ByteBuffer.allocate(PIXEL_COUNT * 4);
-        for (int p : pixels) {
-            buf.putInt(p);
-        }
+        for (int p : pixels) buf.putInt(p);
         return buf.array();
     }
 
     public static int[] deserializePixels(byte[] bytes) {
         int[] out = new int[PIXEL_COUNT];
-        if (bytes == null || bytes.length < PIXEL_COUNT * 4) {
-            return out;
-        }
+        if (bytes == null || bytes.length < PIXEL_COUNT * 4) return out;
         ByteBuffer buf = ByteBuffer.wrap(bytes);
-        for (int i = 0; i < PIXEL_COUNT; i++) {
-            out[i] = buf.getInt();
-        }
+        for (int i = 0; i < PIXEL_COUNT; i++) out[i] = buf.getInt();
         return out;
     }
 
-    /**
-     * Computes a clean dominant color from painted pixels for auto-tinting the leather armor inventory icon.
-     */
     public int computeDominantRgb() {
         long rSum = 0, gSum = 0, bSum = 0, count = 0;
         for (int argb : pixels) {
-            int alpha = (argb >>> 24) & 0xFF;
-            if (alpha < 128) continue;
+            if (((argb >>> 24) & 0xFF) < 128) continue;
             rSum += (argb >>> 16) & 0xFF;
             gSum += (argb >>> 8) & 0xFF;
             bSum += argb & 0xFF;
             count++;
         }
         if (count == 0) {
-            return primaryColorRgb != 0 ? primaryColorRgb : 0xA06540; // leather default
+            return primaryColorRgb != 0 ? primaryColorRgb : 0xA06540;
         }
-        int r = (int) (rSum / count);
-        int g = (int) (gSum / count);
-        int b = (int) (bSum / count);
-        return (r << 16) | (g << 8) | b;
+        return (int) (((rSum / count) << 16) | ((gSum / count) << 8) | (bSum / count));
     }
 }
