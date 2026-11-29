@@ -1,0 +1,21 @@
+name: CitySwag
+version: '${version}'
+main: com.cityswag.CitySwagPlugin
+api-version: '26.3'
+description: In-game ArtMap-style custom clothing studio with live 3D mannequin preview and Nexo pack integration.
+authors: [CitySwag]
+softdepend: [Nexo, packetevents, Vault]
+
+commands:
+  cityswag:
+    description: Main CitySwag clothing designer and administration command.
+    usage: /<command> <easel|blueprints|preview|sync|revoke|reload>
+    aliases: [swag, clothes]
+
+permissions:
+  cityswag.designer:
+    description: Allows placing easels, designing clothing, saving blueprints, and sewing copies.
+    default: op
+  cityswag.admin:
+    description: Allows syncing Nexo packs, revoking designs, and reloading CitySwag.
+    default: op

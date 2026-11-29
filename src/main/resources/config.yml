@@ -1,0 +1,72 @@
+# ==============================================================================
+# CitySwag Configuration
+# ==============================================================================
+
+database:
+  # Supported types: sqlite, mysql
+  type: sqlite
+  sqlite:
+    file: cityswag.db
+  mysql:
+    host: localhost
+    port: 3306
+    database: cityswag
+    username: root
+    password: ""
+    params: "useSSL=false&allowPublicKeyRetrieval=true"
+
+nexo:
+  # Namespace used inside the resource pack (assets/<namespace>/equipment/<id>.json)
+  namespace: cityswag
+  # Path to Nexo's external_packs folder (relative to server root)
+  external-pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
+  # Command dispatched when a manual or scheduled sync runs (no leading slash)
+  sync-command: "nexo reload pack"
+  # Automatic sync interval in minutes (0 = disabled; sync only on /cityswag sync or server restart)
+  auto-sync-interval-minutes: 0
+  # Only trigger auto-sync when at least one new/modified design is waiting
+  auto-sync-only-if-dirty: true
+
+sewing:
+  # Vault currency fee per physical garment sewn (0 to disable)
+  vault-cost: 250.0
+  # Require matching vanilla leather armor piece in player's inventory when sewing
+  require-leather-base: true
+  # Require extra leather items when sewing
+  extra-leather-cost: 2
+  # Optional custom armor defense attributes (set enabled: false for vanilla leather stats)
+  custom-attributes:
+    enabled: false
+    helmet-armor: 2.0
+    chestplate-armor: 5.0
+    leggings-armor: 4.0
+    boots-armor: 2.0
+    toughness: 0.0
+
+studio:
+  # Maximum undo history steps per active easel session
+  max-undo-steps: 40
+  # Maximum distance a designer can walk from their easel before auto-exiting
+  max-distance: 7.0
+  # Enable client-side PacketEvents 3D TextDisplay mannequin next to easel
+  mannequin-preview-enabled: true
+  # Offset of the 3D mannequin to the right of the easel (in blocks)
+  mannequin-offset-blocks: 1.45
+
+web-preview:
+  # Lightweight embedded HTTP server for live 3D draft preview on your website
+  enabled: true
+  bind-host: "0.0.0.0"
+  port: 8765
+  # Public base URL sent in chat links (e.g. "https://preview.yourserver.com" or "http://your-ip:8765")
+  public-base-url: "http://localhost:8765"
+  # How long a draft preview token stays valid (in minutes)
+  token-ttl-minutes: 60
+  # CORS Allow-Origin header for embedding into your website
+  cors-origin: "*"
+
+branding:
+  default-brand: "CitySwag Atelier"
+  default-collection: "Season 1"
+  # Prevent washing in cauldrons, re-dyeing in crafting tables, or anvil renaming
+  anti-tamper: true
