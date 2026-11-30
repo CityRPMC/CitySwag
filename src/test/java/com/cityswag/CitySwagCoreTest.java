@@ -4,6 +4,7 @@ import com.cityswag.model.*;
 import com.cityswag.nexo.NexoPackExporter;
 import com.cityswag.recipe.DyeRecipeCalculator;
 import com.cityswag.studio.PaletteUtil;
+import com.cityswag.studio.PlayerSkinCache;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.Test;
@@ -152,5 +153,27 @@ class CitySwagCoreTest {
             assertEquals(8, dyes.values().stream().mapToInt(Integer::intValue).sum(),
                     "Preset " + template.name() + " must apportion to exactly 8 dyes");
         }
+    }
+
+    @Test
+    void playerSkinNormalizationAndOverlayCompositing() {
+        // Legacy 64x32 skin should mirror right arm/leg into left arm/leg slots
+        BufferedImage legacy = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        legacy.setRGB(44, 20, 0xFF336699); // Right arm front
+        legacy.setRGB(4, 20, 0xFF996633);  // Right leg front
+        int[] normalized = PlayerSkinCache.extractNormalized64x64(legacy);
+        assertEquals(64 * 64, normalized.length);
+        assertEquals(0xFF336699, normalized[52 * 64 + 36]); // Left arm front mirrored
+        assertEquals(0xFF996633, normalized[52 * 64 + 20]); // Left leg front mirrored
+
+        // 64x64 modern skin: opaque overlay pixel overrides base, transparent overlay falls back to base
+        BufferedImage modern = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        modern.setRGB(8, 8, 0xFFE0B892);   // Head base
+        modern.setRGB(40, 8, 0xFF112233);  // Head hat overlay (opaque)
+        modern.setRGB(9, 8, 0xFFE0B892);   // Head base (next pixel)
+        modern.setRGB(41, 8, 0x00000000);  // Head hat overlay (transparent)
+        int[] modernPx = PlayerSkinCache.extractNormalized64x64(modern);
+        assertEquals(0xFF112233, PlayerSkinCache.sampleComposite(modernPx, 8, 8, 40, 8));
+        assertEquals(0xFFE0B892, PlayerSkinCache.sampleComposite(modernPx, 9, 8, 41, 8));
     }
 }

@@ -30,12 +30,14 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class StudioManager {
     private final CitySwagPlugin plugin;
+    private final PlayerSkinCache skinCache;
     private final Map<UUID, StudioSession> activeSessions = new ConcurrentHashMap<>();
     private final Map<UUID, DatabaseManager.PlacedEasel> pendingEaselSelection = new ConcurrentHashMap<>();
     private final Map<UUID, DisplayStudioBoard> moderatorPreviews = new ConcurrentHashMap<>();
 
     public StudioManager(CitySwagPlugin plugin) {
         this.plugin = plugin;
+        this.skinCache = new PlayerSkinCache(plugin);
         startHoverAndHudTask();
     }
 
@@ -275,10 +277,19 @@ public class StudioManager {
         activeSessions.put(player.getUniqueId(), session);
 
         java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> fullOutfit = findMatchingCollectionOutfit(design);
-        board.spawnFullStudio(design, fullOutfit, session.getActiveRegion(), session.buildHeaderText());
+        int[] cachedSkin = skinCache.getCached(player.getUniqueId());
+        board.spawnFullStudio(design, fullOutfit, cachedSkin, session.getActiveRegion(), session.buildHeaderText());
         board.updateHeader(session.buildHeaderText(), session.getActiveColorRgb());
         setIdleLabelVisible(player, easel, false);
         equipStudioHotbar(player);
+
+        if (cachedSkin == null) {
+            skinCache.loadAsync(player, skinPixels -> {
+                if (activeSessions.get(player.getUniqueId()) == session) {
+                    board.setPlayerSkin(skinPixels, session.getDesign());
+                }
+            });
+        }
 
         player.sendMessage(Component.text("Studio ready. ", NamedTextColor.GOLD)
                 .append(Component.text("Hold Right-Click to paint, use Compass (slot 7) to switch sides & turn mannequin, Q to undo, Shift to stand up.", NamedTextColor.GRAY)));
@@ -392,8 +403,16 @@ public class StudioManager {
         }
         Location inFront = moderator.getLocation().getBlock().getRelative(moderator.getFacing(), 2).getLocation().add(0.5, 0.0, 0.5);
         DisplayStudioBoard preview = new DisplayStudioBoard(plugin, moderator, inFront.clone().add(-face.getModZ() * 1.45, 0, face.getModX() * 1.45), face);
-        preview.spawnMannequinOnly(design);
+        int[] cachedSkin = skinCache.getCached(moderator.getUniqueId());
+        preview.spawnMannequinOnly(design, cachedSkin);
         moderatorPreviews.put(moderator.getUniqueId(), preview);
+        if (cachedSkin == null) {
+            skinCache.loadAsync(moderator, skinPixels -> {
+                if (moderatorPreviews.get(moderator.getUniqueId()) == preview) {
+                    preview.setPlayerSkin(skinPixels, design);
+                }
+            });
+        }
         moderator.sendMessage(Component.text("Inspecting '" + design.getName() + "' by " + design.getDesignerName()
                 + ". Press Shift to return to Moderation Queue.", NamedTextColor.AQUA));
     }

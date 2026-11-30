@@ -27,17 +27,15 @@ import java.util.*;
 /**
  * Seamless, low-packet TextDisplay studio renderer:
  *  - Left board: compact zoomed-in UV painting canvas using solid-RGB " " background quads.
- *  - Right side: 3D wooden mannequin using 4-layer gapless TextDisplay face panels
- *    (only ~32-40 entities total instead of 500+, preventing rotation packet floods/kicks).
+ *  - Right side: full 20-face 3D mannequin displaying the designer's actual 64x64 Minecraft
+ *    skin (base + outer layer) with their live 4-slot armor outfit composited directly on top.
  */
 public class DisplayStudioBoard {
     private static final float SPACE_BASE_W = 0.125f;
     private static final float SPACE_BASE_H = 0.25f;
 
-    // Default font '█' advances 8 font-px wide (0.20 blocks) x 9 font-px tall (0.225 blocks) at scale 1.0.
-    // Scaling to exact 1/16 block (0.0625) per Minecraft armor pixel:
-    private static final float BLOCK_CHAR_SX = 0.0625f / 0.20f;   // 0.3125
-    private static final float BLOCK_CHAR_SY = 0.0625f / 0.225f;  // 0.27778
+    private static final float BLOCK_CHAR_SX = 0.0625f / 0.20f;
+    private static final float BLOCK_CHAR_SY = 0.0625f / 0.225f;
     private static final float GAP_SHIFT_X = 0.0085f;
     private static final float GAP_SHIFT_Y = -0.0080f;
 
@@ -48,7 +46,7 @@ public class DisplayStudioBoard {
 
     private static final int LEATHER_BASE_RGB = 0xA06540;
     private static final int LEATHER_STITCH_RGB = 0x865232;
-    private static final int BIRCH_WOOD_RGB = 0xC8B07E;
+    private static final int FALLBACK_SKIN_RGB = 0xD2A679;
 
     private final CitySwagPlugin plugin;
     private final Player viewer;
@@ -64,28 +62,35 @@ public class DisplayStudioBoard {
     private TextDisplay[][] canvasPixels;
     private int hoverLx = -1, hoverLy = -1;
 
-    // Right 3D Mannequin (low-packet face panels)
+    // Right 3D Mannequin (always exactly 20 unified body+armor faces)
     private final Location mannequinBase;
     private float mannequinRotDeg = 0f;
     private boolean leatherUnderlayEnabled = false;
+    private int[] playerSkin64x64;
     private final Map<GarmentSlot, ClothingDesign> outfitBySlot = new EnumMap<>(GarmentSlot.class);
     private final List<LimbBinding> mannequinLimbs = new ArrayList<>();
-    private final List<FacePanel> mannequinFaces = new ArrayList<>();
+    private final List<BodyFace> mannequinFaces = new ArrayList<>();
 
     private record LimbBinding(BlockDisplay entity, Vector3f localOffset, Vector3f scale) {}
 
     /**
-     * One garment face rendered with 4 micro-offset TextDisplay layers so every 1px font gap
-     * between '█' characters is filled seamlessly while using only 4 entities instead of 96.
+     * One unified humanoid face that composites:
+     *   1. Player's real 64x64 skin (base + 2nd overlay layer)
+     *   2. Optional Leather Armor underlay (when toggled on for equipped slots)
+     *   3. Secondary clothing layer (e.g. Leggings under Boots or Waist under Chestplate)
+     *   4. Primary clothing layer (Helmet, Chestplate, Leggings, or Boots)
      */
-    private record FacePanel(
-            TextDisplay[] layers, // length 4: base, +x, -y, +x-y
-            GarmentSlot slot,
-            int uvX,
-            int uvY,
+    private record BodyFace(
+            TextDisplay[] layers,
             int w,
             int h,
-            boolean mirrorX,
+            // Player 64x64 skin UVs
+            int skinBaseX, int skinBaseY,
+            int skinOverX, int skinOverY,
+            // Primary armor slot & UV
+            GarmentSlot primarySlot, int armorX, int armorY, boolean armorMirrorX,
+            // Optional secondary armor slot (e.g. Boots over Leggings on lower legs, or Leggings waist under Chestplate)
+            GarmentSlot secondarySlot, int secArmorX, int secArmorY, int secRowStart, boolean secMirrorX,
             Vector3f localCenter,
             float localYawDeg
     ) {}
@@ -106,8 +111,22 @@ public class DisplayStudioBoard {
         );
     }
 
-    public void spawnFullStudio(ClothingDesign activeDesign, Map<GarmentSlot, ClothingDesign> collectionOutfit, UvRegion region, String headerStatus) {
+    public void setPlayerSkin(int[] skin64x64, ClothingDesign activeDesign) {
+        this.playerSkin64x64 = skin64x64;
+        if (activeDesign != null) {
+            refreshColors(activeDesign);
+        }
+    }
+
+    public void spawnFullStudio(
+            ClothingDesign activeDesign,
+            Map<GarmentSlot, ClothingDesign> collectionOutfit,
+            int[] initialSkin,
+            UvRegion region,
+            String headerStatus
+    ) {
         destroyAll();
+        this.playerSkin64x64 = initialSkin;
         outfitBySlot.clear();
         if (collectionOutfit != null) outfitBySlot.putAll(collectionOutfit);
         outfitBySlot.put(activeDesign.getSlot(), activeDesign);
@@ -117,8 +136,9 @@ public class DisplayStudioBoard {
         setMannequinRotation(idealRotationForRegion(region));
     }
 
-    public void spawnMannequinOnly(ClothingDesign design) {
+    public void spawnMannequinOnly(ClothingDesign design, int[] initialSkin) {
         destroyAll();
+        this.playerSkin64x64 = initialSkin;
         outfitBySlot.clear();
         outfitBySlot.put(design.getSlot(), design);
         spawnMannequin(design);
@@ -133,10 +153,6 @@ public class DisplayStudioBoard {
     public boolean toggleLeatherUnderlay(ClothingDesign activeDesign) {
         this.leatherUnderlayEnabled = !this.leatherUnderlayEnabled;
         refreshColors(activeDesign);
-        return leatherUnderlayEnabled;
-    }
-
-    public boolean isLeatherUnderlayEnabled() {
         return leatherUnderlayEnabled;
     }
 
@@ -267,10 +283,9 @@ public class DisplayStudioBoard {
             }
         }
 
-        for (FacePanel fp : mannequinFaces) {
-            ClothingDesign slotDesign = outfitBySlot.get(fp.slot());
-            Component grid = buildFaceComponent(slotDesign, fp);
-            for (TextDisplay layer : fp.layers()) {
+        for (BodyFace bf : mannequinFaces) {
+            Component grid = buildBodyFaceComponent(bf);
+            for (TextDisplay layer : bf.layers()) {
                 if (layer != null && layer.isValid()) {
                     layer.text(grid);
                 }
@@ -278,21 +293,66 @@ public class DisplayStudioBoard {
         }
     }
 
-    private Component buildFaceComponent(ClothingDesign slotDesign, FacePanel fp) {
+    /**
+     * Composites a mannequin face in exact Minecraft armor order:
+     *   Player 64x64 Skin (base + 2nd layer) -> Leather Underlay (optional) -> Secondary Armor -> Primary Armor.
+     */
+    private Component buildBodyFaceComponent(BodyFace bf) {
+        ClothingDesign primary = outfitBySlot.get(bf.primarySlot());
+        ClothingDesign secondary = bf.secondarySlot() != null ? outfitBySlot.get(bf.secondarySlot()) : null;
+
         TextComponent.Builder builder = Component.text();
-        for (int row = 0; row < fp.h(); row++) {
+        for (int row = 0; row < bf.h(); row++) {
             if (row > 0) builder.append(Component.newline());
-            for (int col = 0; col < fp.w(); col++) {
-                int sampleCol = fp.mirrorX() ? (fp.w() - 1 - col) : col;
-                int rgb = leatherUnderlayEnabled
-                        ? ((col == 0 || col == fp.w() - 1 || row == 0 || row == fp.h() - 1) ? LEATHER_STITCH_RGB : LEATHER_BASE_RGB)
-                        : BIRCH_WOOD_RGB;
-                if (slotDesign != null) {
-                    int argb = slotDesign.getPixel(fp.uvX() + sampleCol, fp.uvY() + row);
+            for (int col = 0; col < bf.w(); col++) {
+                // 1. Player's real Minecraft skin (or fallback skin tone if offline/loading)
+                int rgb = FALLBACK_SKIN_RGB;
+                if (playerSkin64x64 != null) {
+                    int sampledSkin = PlayerSkinCache.sampleComposite(
+                            playerSkin64x64,
+                            bf.skinBaseX() + col, bf.skinBaseY() + row,
+                            bf.skinOverX() + col, bf.skinOverY() + row
+                    );
+                    if (((sampledSkin >>> 24) & 0xFF) >= 128) {
+                        rgb = sampledSkin & 0xFFFFFF;
+                    }
+                }
+
+                // 2. Optional leather armor underlay (when toggled on for equipped slots)
+                if (leatherUnderlayEnabled && primary != null) {
+                    boolean edge = (col == 0 || col == bf.w() - 1 || row == 0 || row == bf.h() - 1);
+                    rgb = edge ? LEATHER_STITCH_RGB : LEATHER_BASE_RGB;
+                }
+
+                // 3. Lower-priority armor layer (e.g. Leggings waistband under Chestplate, or Leggings under Boots)
+                if (secondary != null && row >= bf.secRowStart()) {
+                    int secCol = bf.secMirrorX() ? (bf.w() - 1 - col) : col;
+                    int secRow = row - bf.secRowStart();
+                    int argb = secondary.getPixel(bf.secArmorX() + secCol, bf.secArmorY() + secRow);
                     if (((argb >>> 24) & 0xFF) >= 128) {
                         rgb = argb & 0xFFFFFF;
                     }
                 }
+
+                // 4. Top-priority armor layer (Boots over Leggings, Chestplate over Waist, Helmet over Head)
+                if (primary != null) {
+                    int pCol = bf.armorMirrorX() ? (bf.w() - 1 - col) : col;
+                    int argb = primary.getPixel(bf.armorX() + pCol, bf.armorY() + row);
+                    if (((argb >>> 24) & 0xFF) >= 128) {
+                        rgb = argb & 0xFFFFFF;
+                    }
+                }
+
+                // If Boots is secondary (on Leggings face) and Boots covers lower rows, layer Boots ON TOP of Leggings
+                if (bf.secondarySlot() == GarmentSlot.BOOTS && secondary != null && row >= bf.secRowStart()) {
+                    int bCol = bf.secMirrorX() ? (bf.w() - 1 - col) : col;
+                    int bRow = row - bf.secRowStart();
+                    int argb = secondary.getPixel(bf.secArmorX() + bCol, bf.secArmorY() + bRow);
+                    if (((argb >>> 24) & 0xFF) >= 128) {
+                        rgb = argb & 0xFFFFFF;
+                    }
+                }
+
                 builder.append(Component.text("█", TextColor.color(rgb)));
             }
         }
@@ -343,68 +403,55 @@ public class DisplayStudioBoard {
         return activeRegion;
     }
 
-    // ---- Low-Packet 3D Wooden Mannequin ----
+    // ---- Unified 20-Face Real-Skin + Armor 3D Mannequin ----
 
     private void spawnMannequin(ClothingDesign activeDesign) {
         World world = mannequinBase.getWorld();
         if (world == null) return;
 
-        // 6 wooden mannequin limbs
-        addLimb(world, new Vector3f(-0.25f, 1.50f, -0.25f), new Vector3f(0.50f, 0.50f, 0.50f));
-        addLimb(world, new Vector3f(-0.25f, 0.75f, -0.125f), new Vector3f(0.50f, 0.75f, 0.25f));
-        addLimb(world, new Vector3f(-0.50f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));
-        addLimb(world, new Vector3f(0.25f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));
-        addLimb(world, new Vector3f(-0.25f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));
-        addLimb(world, new Vector3f(0.00f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));
+        // Inner opaque core blocks (prevents any see-through cracks when viewing at 45° angles)
+        addLimb(world, new Vector3f(-0.24f, 1.51f, -0.24f), new Vector3f(0.48f, 0.48f, 0.48f));
+        addLimb(world, new Vector3f(-0.24f, 0.76f, -0.115f), new Vector3f(0.48f, 0.73f, 0.23f));
+        addLimb(world, new Vector3f(-0.49f, 0.76f, -0.115f), new Vector3f(0.23f, 0.73f, 0.23f));
+        addLimb(world, new Vector3f(0.26f, 0.76f, -0.115f), new Vector3f(0.23f, 0.73f, 0.23f));
+        addLimb(world, new Vector3f(-0.24f, 0.01f, -0.115f), new Vector3f(0.23f, 0.73f, 0.23f));
+        addLimb(world, new Vector3f(0.01f, 0.01f, -0.115f), new Vector3f(0.23f, 0.73f, 0.23f));
 
-        for (GarmentSlot slot : outfitBySlot.keySet()) {
-            spawnSlotFaces(world, slot);
-        }
+        float pad = 0.012f;
+
+        // Head (8x8): Skin Head + Hat Overlay + HELMET armor
+        addBodyFace(world, 8, 8, 8, 8, 40, 8, GarmentSlot.HELMET, 8, 8, false, null, 0, 0, 0, false, new Vector3f(0f, 1.50f, 0.25f + pad), 0f);
+        addBodyFace(world, 8, 8, 24, 8, 56, 8, GarmentSlot.HELMET, 24, 8, false, null, 0, 0, 0, false, new Vector3f(0f, 1.50f, -0.25f - pad), 180f);
+        addBodyFace(world, 8, 8, 0, 8, 32, 8, GarmentSlot.HELMET, 0, 8, false, null, 0, 0, 0, false, new Vector3f(-0.25f - pad, 1.50f, 0f), 90f);
+        addBodyFace(world, 8, 8, 16, 8, 48, 8, GarmentSlot.HELMET, 16, 8, false, null, 0, 0, 0, false, new Vector3f(0.25f + pad, 1.50f, 0f), -90f);
+
+        // Torso (8x12): Skin Torso + Jacket Overlay + CHESTPLATE over LEGGINGS waist (rows 7..11)
+        addBodyFace(world, 8, 12, 20, 20, 20, 36, GarmentSlot.CHESTPLATE, 20, 20, false, GarmentSlot.LEGGINGS, 20, 27, 7, false, new Vector3f(0f, 0.75f, 0.125f + pad), 0f);
+        addBodyFace(world, 8, 12, 32, 20, 32, 36, GarmentSlot.CHESTPLATE, 32, 20, false, GarmentSlot.LEGGINGS, 32, 27, 7, false, new Vector3f(0f, 0.75f, -0.125f - pad), 180f);
+        addBodyFace(world, 4, 12, 16, 20, 16, 36, GarmentSlot.CHESTPLATE, 16, 20, false, GarmentSlot.LEGGINGS, 16, 27, 7, false, new Vector3f(-0.25f - pad, 0.75f, 0f), 90f);
+        addBodyFace(world, 4, 12, 28, 20, 28, 36, GarmentSlot.CHESTPLATE, 28, 20, false, GarmentSlot.LEGGINGS, 16, 27, 7, false, new Vector3f(0.25f + pad, 0.75f, 0f), -90f);
+
+        // Right Arm (4x12): Skin R-Arm + Sleeve Overlay + CHESTPLATE sleeve
+        addBodyFace(world, 4, 12, 44, 20, 44, 36, GarmentSlot.CHESTPLATE, 44, 20, false, null, 0, 0, 0, false, new Vector3f(-0.375f, 0.75f, 0.125f + pad), 0f);
+        addBodyFace(world, 4, 12, 52, 20, 52, 36, GarmentSlot.CHESTPLATE, 52, 20, false, null, 0, 0, 0, false, new Vector3f(-0.375f, 0.75f, -0.125f - pad), 180f);
+        addBodyFace(world, 4, 12, 40, 20, 40, 36, GarmentSlot.CHESTPLATE, 40, 20, false, null, 0, 0, 0, false, new Vector3f(-0.50f - pad, 0.75f, 0f), 90f);
+
+        // Left Arm (4x12): Skin L-Arm (64x64) + Sleeve Overlay + CHESTPLATE mirrored sleeve
+        addBodyFace(world, 4, 12, 36, 52, 52, 52, GarmentSlot.CHESTPLATE, 44, 20, true, null, 0, 0, 0, false, new Vector3f(0.375f, 0.75f, 0.125f + pad), 0f);
+        addBodyFace(world, 4, 12, 44, 52, 60, 52, GarmentSlot.CHESTPLATE, 52, 20, true, null, 0, 0, 0, false, new Vector3f(0.375f, 0.75f, -0.125f - pad), 180f);
+        addBodyFace(world, 4, 12, 40, 52, 56, 52, GarmentSlot.CHESTPLATE, 40, 20, true, null, 0, 0, 0, false, new Vector3f(0.50f + pad, 0.75f, 0f), -90f);
+
+        // Right Leg (4x12): Skin R-Leg + Pants Overlay + LEGGINGS + BOOTS (rows 5..11 -> uvY 25..31)
+        addBodyFace(world, 4, 12, 4, 20, 4, 36, GarmentSlot.LEGGINGS, 4, 20, false, GarmentSlot.BOOTS, 4, 25, 5, false, new Vector3f(-0.125f, 0.00f, 0.125f + pad), 0f);
+        addBodyFace(world, 4, 12, 12, 20, 12, 36, GarmentSlot.LEGGINGS, 12, 20, false, GarmentSlot.BOOTS, 12, 25, 5, false, new Vector3f(-0.125f, 0.00f, -0.125f - pad), 180f);
+        addBodyFace(world, 4, 12, 0, 20, 0, 36, GarmentSlot.LEGGINGS, 0, 20, false, GarmentSlot.BOOTS, 0, 25, 5, false, new Vector3f(-0.25f - pad, 0.00f, 0f), 90f);
+
+        // Left Leg (4x12): Skin L-Leg (64x64) + Pants Overlay + LEGGINGS + BOOTS (mirrored)
+        addBodyFace(world, 4, 12, 20, 52, 4, 52, GarmentSlot.LEGGINGS, 4, 20, true, GarmentSlot.BOOTS, 4, 25, 5, true, new Vector3f(0.125f, 0.00f, 0.125f + pad), 0f);
+        addBodyFace(world, 4, 12, 28, 52, 12, 52, GarmentSlot.LEGGINGS, 12, 20, true, GarmentSlot.BOOTS, 12, 25, 5, true, new Vector3f(0.125f, 0.00f, -0.125f - pad), 180f);
+        addBodyFace(world, 4, 12, 24, 52, 8, 52, GarmentSlot.LEGGINGS, 0, 20, true, GarmentSlot.BOOTS, 0, 25, 5, true, new Vector3f(0.25f + pad, 0.00f, 0f), -90f);
 
         refreshColors(activeDesign);
-    }
-
-    private void spawnSlotFaces(World world, GarmentSlot slot) {
-        float zOff = (slot == GarmentSlot.BOOTS) ? 0.018f : 0.010f;
-        switch (slot) {
-            case HELMET -> {
-                addFace(world, slot, 8, 8, 8, 8, false, new Vector3f(0f, 1.50f, 0.25f + zOff), 0f);
-                addFace(world, slot, 24, 8, 8, 8, false, new Vector3f(0f, 1.50f, -0.25f - zOff), 180f);
-                addFace(world, slot, 0, 8, 8, 8, false, new Vector3f(-0.25f - zOff, 1.50f, 0f), 90f);
-                addFace(world, slot, 16, 8, 8, 8, false, new Vector3f(0.25f + zOff, 1.50f, 0f), -90f);
-            }
-            case CHESTPLATE -> {
-                addFace(world, slot, 20, 20, 8, 12, false, new Vector3f(0f, 0.75f, 0.125f + zOff), 0f);
-                addFace(world, slot, 32, 20, 8, 12, false, new Vector3f(0f, 0.75f, -0.125f - zOff), 180f);
-                addFace(world, slot, 16, 20, 4, 12, false, new Vector3f(-0.25f - zOff, 0.75f, 0f), 90f);
-                addFace(world, slot, 28, 20, 4, 12, false, new Vector3f(0.25f + zOff, 0.75f, 0f), -90f);
-
-                addFace(world, slot, 44, 20, 4, 12, false, new Vector3f(-0.375f, 0.75f, 0.125f + zOff), 0f);
-                addFace(world, slot, 44, 20, 4, 12, true, new Vector3f(0.375f, 0.75f, 0.125f + zOff), 0f);
-                addFace(world, slot, 52, 20, 4, 12, false, new Vector3f(-0.375f, 0.75f, -0.125f - zOff), 180f);
-                addFace(world, slot, 52, 20, 4, 12, true, new Vector3f(0.375f, 0.75f, -0.125f - zOff), 180f);
-                addFace(world, slot, 40, 20, 4, 12, false, new Vector3f(-0.50f - zOff, 0.75f, 0f), 90f);
-                addFace(world, slot, 40, 20, 4, 12, true, new Vector3f(0.50f + zOff, 0.75f, 0f), -90f);
-            }
-            case LEGGINGS -> {
-                addFace(world, slot, 20, 27, 8, 5, false, new Vector3f(0f, 0.75f, 0.125f + zOff), 0f);
-                addFace(world, slot, 32, 27, 8, 5, false, new Vector3f(0f, 0.75f, -0.125f - zOff), 180f);
-                addFace(world, slot, 4, 20, 4, 12, false, new Vector3f(-0.125f, 0.00f, 0.125f + zOff), 0f);
-                addFace(world, slot, 4, 20, 4, 12, true, new Vector3f(0.125f, 0.00f, 0.125f + zOff), 0f);
-                addFace(world, slot, 12, 20, 4, 12, false, new Vector3f(-0.125f, 0.00f, -0.125f - zOff), 180f);
-                addFace(world, slot, 12, 20, 4, 12, true, new Vector3f(0.125f, 0.00f, -0.125f - zOff), 180f);
-                addFace(world, slot, 0, 20, 4, 12, false, new Vector3f(-0.25f - zOff, 0.00f, 0f), 90f);
-                addFace(world, slot, 0, 20, 4, 12, true, new Vector3f(0.25f + zOff, 0.00f, 0f), -90f);
-            }
-            case BOOTS -> {
-                addFace(world, slot, 4, 25, 4, 7, false, new Vector3f(-0.125f, 0.00f, 0.125f + zOff), 0f);
-                addFace(world, slot, 4, 25, 4, 7, true, new Vector3f(0.125f, 0.00f, 0.125f + zOff), 0f);
-                addFace(world, slot, 12, 25, 4, 7, false, new Vector3f(-0.125f, 0.00f, -0.125f - zOff), 180f);
-                addFace(world, slot, 12, 25, 4, 7, true, new Vector3f(0.125f, 0.00f, -0.125f - zOff), 180f);
-                addFace(world, slot, 0, 25, 4, 7, false, new Vector3f(-0.25f - zOff, 0.00f, 0f), 90f);
-                addFace(world, slot, 0, 25, 4, 7, true, new Vector3f(0.25f + zOff, 0.00f, 0f), -90f);
-            }
-        }
     }
 
     private void addLimb(World world, Vector3f localPos, Vector3f scale) {
@@ -412,7 +459,7 @@ public class DisplayStudioBoard {
         BlockDisplay bd = world.spawn(loc, BlockDisplay.class, entity -> {
             entity.setPersistent(false);
             entity.setVisibleByDefault(false);
-            entity.setBlock(Material.STRIPPED_BIRCH_WOOD.createBlockData());
+            entity.setBlock(Material.SMOOTH_SANDSTONE.createBlockData());
             entity.setTransformation(new Transformation(
                     new Vector3f(0f, 0f, 0f),
                     new AxisAngle4f(),
@@ -424,9 +471,11 @@ public class DisplayStudioBoard {
         mannequinLimbs.add(new LimbBinding(bd, localPos, scale));
     }
 
-    private void addFace(
-            World world, GarmentSlot slot,
-            int uvX, int uvY, int w, int h, boolean mirrorX,
+    private void addBodyFace(
+            World world, int w, int h,
+            int skinBaseX, int skinBaseY, int skinOverX, int skinOverY,
+            GarmentSlot primarySlot, int armorX, int armorY, boolean armorMirrorX,
+            GarmentSlot secondarySlot, int secArmorX, int secArmorY, int secRowStart, boolean secMirrorX,
             Vector3f localCenter, float localYawDeg
     ) {
         float[][] shifts = {
@@ -459,7 +508,13 @@ public class DisplayStudioBoard {
             viewer.showEntity(plugin, td);
             layers[i] = td;
         }
-        mannequinFaces.add(new FacePanel(layers, slot, uvX, uvY, w, h, mirrorX, localCenter, localYawDeg));
+        mannequinFaces.add(new BodyFace(
+                layers, w, h,
+                skinBaseX, skinBaseY, skinOverX, skinOverY,
+                primarySlot, armorX, armorY, armorMirrorX,
+                secondarySlot, secArmorX, secArmorY, secRowStart, secMirrorX,
+                localCenter, localYawDeg
+        ));
     }
 
     public void setMannequinRotation(float deg) {
@@ -479,9 +534,9 @@ public class DisplayStudioBoard {
                 limb.entity().teleport(transformMannequinPoint(limb.localOffset(), 0f));
             }
         }
-        for (FacePanel fp : mannequinFaces) {
-            Location target = transformMannequinPoint(fp.localCenter(), fp.localYawDeg());
-            for (TextDisplay layer : fp.layers()) {
+        for (BodyFace bf : mannequinFaces) {
+            Location target = transformMannequinPoint(bf.localCenter(), bf.localYawDeg());
+            for (TextDisplay layer : bf.layers()) {
                 if (layer != null && layer.isValid()) {
                     layer.teleport(target);
                 }
@@ -570,8 +625,8 @@ public class DisplayStudioBoard {
             if (limb.entity().isValid()) limb.entity().remove();
         }
         mannequinLimbs.clear();
-        for (FacePanel fp : mannequinFaces) {
-            for (TextDisplay layer : fp.layers()) {
+        for (BodyFace bf : mannequinFaces) {
+            for (TextDisplay layer : bf.layers()) {
                 if (layer != null && layer.isValid()) layer.remove();
             }
         }
