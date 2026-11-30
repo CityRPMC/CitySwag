@@ -13,22 +13,23 @@ import java.awt.Color;
 import java.util.Map;
 
 /**
- * Renders the 128x128 UV drawing canvas with a live ArtMap-style hover cursor,
- * region labels, symmetry guide, and bottom tool/color status bar.
+ * Renders the 128x128 UV drawing canvas into a raw byte[16384] buffer for instant
+ * PacketEvents WrapperPlayServerMapData pushing (plus Bukkit MapCanvas fallback).
  */
 public class EaselRenderer extends MapRenderer {
     private static final Color BG_STUDIO = new Color(22, 25, 34);
-    private static final Color PANEL_BORDER = new Color(78, 88, 112);
-    private static final Color CHECKER_A = new Color(46, 51, 64);
-    private static final Color CHECKER_B = new Color(36, 40, 52);
+    private static final Color PANEL_BORDER = new Color(96, 110, 140);
+    private static final Color CHECKER_A = new Color(54, 60, 74);
+    private static final Color CHECKER_B = new Color(42, 47, 60);
     private static final Color MIRROR_GUIDE = new Color(250, 204, 21);
     private static final Color ANCHOR_MARKER = new Color(56, 189, 248);
     private static final Color CURSOR_OUTER = new Color(255, 255, 255);
     private static final Color CURSOR_INNER = new Color(16, 18, 24);
     private static final Color STATUS_BG = new Color(15, 17, 24);
-    private static final Color LABEL_COLOR = new Color(210, 220, 238);
+    private static final Color LABEL_COLOR = new Color(220, 228, 245);
 
     private final StudioSession session;
+    private final byte[] buffer = new byte[128 * 128];
     private volatile boolean dirty = true;
 
     private static final Map<Character, int[]> MINI_FONT = Map.ofEntries(
@@ -70,18 +71,23 @@ public class EaselRenderer extends MapRenderer {
         this.dirty = true;
     }
 
-    @Override
-    public void render(@NotNull MapView map, @NotNull MapCanvas canvas, @NotNull Player player) {
-        if (!dirty) return;
-        if (!player.getUniqueId().equals(session.getDesignerUuid())) return;
-        dirty = false;
-
+    public byte[] renderBuffer() {
         ClothingDesign design = session.getDesign();
+        byte bg = MapPacketSender.matchColor(BG_STUDIO);
+        byte border = MapPacketSender.matchColor(PANEL_BORDER);
+        byte chkA = MapPacketSender.matchColor(CHECKER_A);
+        byte chkB = MapPacketSender.matchColor(CHECKER_B);
+        byte symCol = MapPacketSender.matchColor(MIRROR_GUIDE);
+        byte anchorCol = MapPacketSender.matchColor(ANCHOR_MARKER);
+        byte curOut = MapPacketSender.matchColor(CURSOR_OUTER);
+        byte curIn = MapPacketSender.matchColor(CURSOR_INNER);
+        byte statBg = MapPacketSender.matchColor(STATUS_BG);
+        byte lblCol = MapPacketSender.matchColor(LABEL_COLOR);
+        byte white = MapPacketSender.matchColor(Color.WHITE);
 
         for (int y = 0; y < 114; y++) {
-            for (int x = 0; x < 128; x++) {
-                canvas.setPixelColor(x, y, BG_STUDIO);
-            }
+            int row = y * 128;
+            for (int x = 0; x < 128; x++) buffer[row + x] = bg;
         }
 
         int[] anchor = session.getShapeAnchorUv();
@@ -90,8 +96,8 @@ public class EaselRenderer extends MapRenderer {
         boolean wideBrush = session.getActiveTool() == DrawTool.BRUSH_2;
 
         for (UvRegion region : design.getSlot().getRegions()) {
-            drawRegionBorder(canvas, region);
-            drawMiniTextStatic(canvas, region.label(), region.canvasX(), Math.max(1, region.canvasY() - 7), LABEL_COLOR);
+            drawRegionBorder(buffer, region, border);
+            drawMiniTextBuffer(buffer, region.label(), region.canvasX(), Math.max(1, region.canvasY() - 7), lblCol);
 
             int scale = region.pixelScale();
             for (int ly = 0; ly < region.uvHeight(); ly++) {
@@ -99,10 +105,9 @@ public class EaselRenderer extends MapRenderer {
                     int ux = region.uvX() + lx;
                     int uy = region.uvY() + ly;
                     int argb = design.getPixel(ux, uy);
-                    int alpha = (argb >>> 24) & 0xFF;
-                    Color cellColor = alpha >= 128
-                            ? new Color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF)
-                            : (((lx + ly) & 1) == 0 ? CHECKER_A : CHECKER_B);
+                    byte cell = (((argb >>> 24) & 0xFF) >= 128)
+                            ? MapPacketSender.matchColor((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF)
+                            : (((lx + ly) & 1) == 0 ? chkA : chkB);
 
                     int baseX = region.canvasX() + lx * scale;
                     int baseY = region.canvasY() + ly * scale;
@@ -111,7 +116,7 @@ public class EaselRenderer extends MapRenderer {
                     for (int sy = 0; sy < scale; sy++) {
                         for (int sx = 0; sx < scale; sx++) {
                             boolean edge = isAnchor && (sx == 0 || sy == 0 || sx == scale - 1 || sy == scale - 1);
-                            setSafe(canvas, baseX + sx, baseY + sy, edge ? ANCHOR_MARKER : cellColor);
+                            setBuf(buffer, baseX + sx, baseY + sy, edge ? anchorCol : cell);
                         }
                     }
                 }
@@ -120,42 +125,57 @@ public class EaselRenderer extends MapRenderer {
             if (session.isMirrorEnabled() && region.mirrorable()) {
                 int midX = region.canvasX() + region.canvasWidth() / 2;
                 for (int my = region.canvasY(); my < region.canvasY() + region.canvasHeight(); my += 2) {
-                    setSafe(canvas, midX, my, MIRROR_GUIDE);
+                    setBuf(buffer, midX, my, symCol);
                 }
             }
 
-            // Crisp live hover cursor outline on the aimed UV pixel (and mirrored twin!)
             if (hoverRegion == region && hoverUv != null) {
                 int span = wideBrush ? 2 : 1;
-                drawCursorBox(canvas, region, hoverUv[0], hoverUv[1], span, CURSOR_OUTER);
+                drawCursorBox(buffer, region, hoverUv[0], hoverUv[1], span, curOut, curIn);
                 if (session.isMirrorEnabled() && region.mirrorable()) {
-                    drawCursorBox(canvas, region, region.mirrorUvX(hoverUv[0]), hoverUv[1], 1, MIRROR_GUIDE);
+                    drawCursorBox(buffer, region, region.mirrorUvX(hoverUv[0]), hoverUv[1], 1, symCol, curIn);
                 }
             }
         }
 
-        // Bottom studio status bar
         for (int y = 114; y < 128; y++) {
-            for (int x = 0; x < 128; x++) {
-                canvas.setPixelColor(x, y, y == 114 ? PANEL_BORDER : STATUS_BG);
-            }
+            int row = y * 128;
+            byte c = (y == 114) ? border : statBg;
+            for (int x = 0; x < 128; x++) buffer[row + x] = c;
         }
 
         int rgb = session.getActiveColorRgb();
-        Color activeColor = new Color((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF);
+        byte activeCol = MapPacketSender.matchColor((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF);
         for (int y = 117; y <= 124; y++) {
             for (int x = 4; x <= 15; x++) {
-                boolean border = (y == 117 || y == 124 || x == 4 || x == 15);
-                canvas.setPixelColor(x, y, border ? Color.WHITE : activeColor);
+                boolean edge = (y == 117 || y == 124 || x == 4 || x == 15);
+                buffer[y * 128 + x] = edge ? white : activeCol;
             }
         }
 
-        drawMiniTextStatic(canvas, session.getActiveTool().getShortTag(), 20, 118, Color.WHITE);
-        drawMiniTextStatic(canvas, session.isMirrorEnabled() ? "SYM ON" : "SYM OFF", 82, 118,
-                session.isMirrorEnabled() ? MIRROR_GUIDE : PANEL_BORDER);
+        drawMiniTextBuffer(buffer, session.getActiveTool().getShortTag(), 20, 118, white);
+        drawMiniTextBuffer(buffer, session.isMirrorEnabled() ? "SYM ON" : "SYM OFF", 82, 118,
+                session.isMirrorEnabled() ? symCol : border);
+
+        dirty = false;
+        return buffer;
     }
 
-    private void drawCursorBox(MapCanvas canvas, UvRegion r, int ux, int uy, int span, Color color) {
+    @Override
+    @SuppressWarnings("deprecation")
+    public void render(@NotNull MapView map, @NotNull MapCanvas canvas, @NotNull Player player) {
+        if (!dirty) return;
+        if (!player.getUniqueId().equals(session.getDesignerUuid())) return;
+        byte[] data = renderBuffer();
+        for (int y = 0; y < 128; y++) {
+            int row = y * 128;
+            for (int x = 0; x < 128; x++) {
+                canvas.setPixel(x, y, data[row + x]);
+            }
+        }
+    }
+
+    private void drawCursorBox(byte[] buf, UvRegion r, int ux, int uy, int span, byte outer, byte inner) {
         int scale = r.pixelScale();
         int lx = ux - r.uvX();
         int ly = uy - r.uvY();
@@ -165,34 +185,30 @@ public class EaselRenderer extends MapRenderer {
         int h = Math.min(span, r.uvHeight() - ly) * scale;
 
         for (int dx = 0; dx < w; dx++) {
-            setSafe(canvas, x0 + dx, y0, color);
-            setSafe(canvas, x0 + dx, y0 + h - 1, color);
+            setBuf(buf, x0 + dx, y0, outer);
+            setBuf(buf, x0 + dx, y0 + h - 1, outer);
         }
         for (int dy = 0; dy < h; dy++) {
-            setSafe(canvas, x0, y0 + dy, color);
-            setSafe(canvas, x0 + w - 1, y0 + dy, color);
+            setBuf(buf, x0, y0 + dy, outer);
+            setBuf(buf, x0 + w - 1, y0 + dy, outer);
         }
-        if (w >= 4 && h >= 4) {
-            setSafe(canvas, x0 + 1, y0 + 1, CURSOR_INNER);
-        }
+        if (w >= 4 && h >= 4) setBuf(buf, x0 + 1, y0 + 1, inner);
     }
 
-    private void drawRegionBorder(MapCanvas canvas, UvRegion r) {
-        int x0 = r.canvasX() - 1;
-        int y0 = r.canvasY() - 1;
-        int x1 = r.canvasX() + r.canvasWidth();
-        int y1 = r.canvasY() + r.canvasHeight();
+    private void drawRegionBorder(byte[] buf, UvRegion r, byte border) {
+        int x0 = r.canvasX() - 1, y0 = r.canvasY() - 1;
+        int x1 = r.canvasX() + r.canvasWidth(), y1 = r.canvasY() + r.canvasHeight();
         for (int x = x0; x <= x1; x++) {
-            setSafe(canvas, x, y0, PANEL_BORDER);
-            setSafe(canvas, x, y1, PANEL_BORDER);
+            setBuf(buf, x, y0, border);
+            setBuf(buf, x, y1, border);
         }
         for (int y = y0; y <= y1; y++) {
-            setSafe(canvas, x0, y, PANEL_BORDER);
-            setSafe(canvas, x1, y, PANEL_BORDER);
+            setBuf(buf, x0, y, border);
+            setBuf(buf, x1, y, border);
         }
     }
 
-    public static void drawMiniTextStatic(MapCanvas canvas, String text, int startX, int startY, Color color) {
+    public static void drawMiniTextBuffer(byte[] buf, String text, int startX, int startY, byte color) {
         int cursorX = startX;
         String upper = text.toUpperCase();
         for (int i = 0; i < upper.length(); i++) {
@@ -202,7 +218,7 @@ public class EaselRenderer extends MapRenderer {
                     int bits = glyph[row];
                     for (int col = 0; col < 3; col++) {
                         if (((bits >> (2 - col)) & 1) == 1) {
-                            setSafe(canvas, cursorX + col, startY + row, color);
+                            setBuf(buf, cursorX + col, startY + row, color);
                         }
                     }
                 }
@@ -211,9 +227,7 @@ public class EaselRenderer extends MapRenderer {
         }
     }
 
-    private static void setSafe(MapCanvas canvas, int x, int y, Color color) {
-        if (x >= 0 && x < 128 && y >= 0 && y < 128) {
-            canvas.setPixelColor(x, y, color);
-        }
+    private static void setBuf(byte[] buf, int x, int y, byte c) {
+        if (x >= 0 && x < 128 && y >= 0 && y < 128) buf[y * 128 + x] = c;
     }
 }

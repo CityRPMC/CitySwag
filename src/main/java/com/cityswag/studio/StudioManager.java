@@ -88,8 +88,12 @@ public class StudioManager {
     }
 
     /**
-     * Spawns a standing 2-wide wooden ArtMap-style studio easel on top of {@code groundBlock}
-     * facing toward {@code player}. Left panel = Drawing Canvas, Right panel = Live Mannequin Preview.
+     * Spawns a standing 2-wide real-block ArtMap-style studio easel on top of {@code groundBlock}
+     * facing toward {@code player}.
+     * Structure (works identically on all 4 compass directions, zero BlockDisplay occlusion):
+     *   Back row:  2x OAK_FENCE legs (y+1) + 2x OAK_PLANKS backing blocks (y+2)
+     *   Front row: 2x upright GlowItemFrames mounted flush on the front face of the oak planks
+     *              (Left = UV Drawing Canvas, Right = Live Mannequin Preview)
      */
     public boolean spawnStandingEasel(Player player, Block groundBlock) {
         World world = groundBlock.getWorld();
@@ -102,18 +106,28 @@ public class StudioManager {
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
 
-        Block leftBase = groundBlock.getRelative(BlockFace.UP);
-        Block rightBase = leftBase.getRelative(rightX, 0, rightZ);
-        Block leftCanvasBlock = leftBase.getRelative(BlockFace.UP);
-        Block rightPreviewBlock = rightBase.getRelative(BlockFace.UP);
+        Block leftLeg = groundBlock.getRelative(BlockFace.UP);
+        Block rightLeg = leftLeg.getRelative(rightX, 0, rightZ);
+        Block leftBoard = leftLeg.getRelative(BlockFace.UP);
+        Block rightBoard = rightLeg.getRelative(BlockFace.UP);
 
-        if (!leftBase.isPassable() || !rightBase.isPassable()
+        Block leftCanvasBlock = leftBoard.getRelative(facing);
+        Block rightPreviewBlock = rightBoard.getRelative(facing);
+
+        if (!leftLeg.isPassable() || !rightLeg.isPassable()
+                || !leftBoard.isPassable() || !rightBoard.isPassable()
                 || !leftCanvasBlock.isPassable() || !rightPreviewBlock.isPassable()) {
-            player.sendMessage(Component.text("Clear a 2x2 upright space above this block to place the easel.", NamedTextColor.RED));
+            player.sendMessage(Component.text("Clear a 2x2x2 space above this block to set up the easel.", NamedTextColor.RED));
             return false;
         }
 
-        // Spawn Left (Drawing Canvas) and Right (Live Mannequin Preview) upright GlowItemFrames
+        // Place grounded wooden stand + solid backing blocks
+        leftLeg.setType(Material.OAK_FENCE, false);
+        rightLeg.setType(Material.OAK_FENCE, false);
+        leftBoard.setType(Material.OAK_PLANKS, false);
+        rightBoard.setType(Material.OAK_PLANKS, false);
+
+        // Mount both GlowItemFrames physically IN FRONT of the solid oak planks facing the player
         GlowItemFrame canvasFrame = spawnFixedFrame(leftCanvasBlock.getLocation(), facing);
         GlowItemFrame previewFrame = spawnFixedFrame(rightPreviewBlock.getLocation(), facing);
         applyIdleCanvas(canvasFrame, previewFrame);
@@ -122,9 +136,6 @@ public class StudioManager {
         var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
         canvasFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
         previewFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
-
-        // Spawn grounded wooden A-frame easel structure using BlockDisplays (clean oak & spruce beams)
-        spawnWoodenFrameParts(world, leftBase.getLocation(), facing, groupId);
 
         plugin.getDatabaseManager().saveEasel(new DatabaseManager.PlacedEasel(
                 canvasFrame.getUniqueId(),
@@ -155,69 +166,6 @@ public class StudioManager {
             frame.setFixed(true);
             frame.setVisible(false);
             frame.setSilent(true);
-        });
-    }
-
-    private void spawnWoodenFrameParts(World world, Location leftBaseBlockLoc, BlockFace facing, String groupId) {
-        float yaw = faceToYaw(facing);
-        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
-        // Origin at center-bottom of Left Base block.
-        // GlowItemFrames sit at local z = -0.46875 (map face at -0.4375), so the wooden backing board
-        // MUST sit strictly behind z = -0.50 (front face at -0.51) so it NEVER covers the maps!
-        Location origin = leftBaseBlockLoc.clone().add(0.5, 0.0, 0.5);
-
-        // 1. Oak backing board strictly behind both 1x1 canvases (z = -0.59 to -0.51)
-        spawnDisplayPart(world, origin, yaw, Material.OAK_PLANKS,
-                new Vector3f(-0.56f, 0.94f, -0.59f), new Vector3f(2.12f, 1.12f, 0.08f), groupKey, groupId);
-
-        // 2. Dark oak brush tray ledge beneath the canvases (y = 0.85..0.94, extends slightly forward)
-        spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
-                new Vector3f(-0.60f, 0.85f, -0.59f), new Vector3f(2.20f, 0.09f, 0.24f), groupKey, groupId);
-
-        // 3. Top dark oak trim rail above the canvases (y = 2.04..2.12)
-        spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
-                new Vector3f(-0.58f, 2.04f, -0.59f), new Vector3f(2.16f, 0.08f, 0.16f), groupKey, groupId);
-
-        // 4. Three sturdy spruce legs grounded flush at y = 0.0 behind the frame
-        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(-0.48f, 0.0f, -0.58f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
-        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(1.36f, 0.0f, -0.58f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
-        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(0.44f, 0.0f, -0.88f), new Vector3f(0.12f, 1.55f, 0.12f), groupKey, groupId);
-    }
-
-    private void spawnDisplayPart(
-            World world,
-            Location origin,
-            float yawDeg,
-            Material material,
-            Vector3f localPos,
-            Vector3f scale,
-            org.bukkit.NamespacedKey groupKey,
-            String groupId
-    ) {
-        double rad = Math.toRadians(yawDeg);
-        double cos = Math.cos(rad);
-        double sin = Math.sin(rad);
-
-        // Rotate local (x, y, z) around Y axis so local +Z points along `facing`
-        double wx = localPos.x * cos - localPos.z * sin;
-        double wz = localPos.x * sin + localPos.z * cos;
-
-        Location loc = origin.clone().add(wx, localPos.y, wz);
-        loc.setYaw(yawDeg);
-        loc.setPitch(0f);
-
-        world.spawn(loc, BlockDisplay.class, bd -> {
-            bd.setBlock(material.createBlockData());
-            bd.setTransformation(new Transformation(
-                    new Vector3f(0f, 0f, 0f),
-                    new AxisAngle4f(),
-                    scale,
-                    new AxisAngle4f()
-            ));
-            bd.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
         });
     }
 
@@ -256,7 +204,7 @@ public class StudioManager {
     }
 
     /**
-     * Removes all entities belonging to a standing easel and drops 1 Design Easel item.
+     * Removes all entities and backing blocks belonging to a standing easel and drops 1 Design Easel item.
      */
     public boolean removeStandingEasel(ItemFrame canvasFrame) {
         if (getSessionByEasel(canvasFrame.getUniqueId()) != null) {
@@ -264,6 +212,20 @@ public class StudioManager {
         }
         String groupId = canvasFrame.getUniqueId().toString();
         var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
+        BlockFace facing = canvasFrame.getFacing();
+        int rightX = facing.getModZ();
+        int rightZ = -facing.getModX();
+
+        // Remove the 4 real easel blocks behind the frames
+        Block leftBoard = canvasFrame.getLocation().getBlock().getRelative(facing.getOppositeFace());
+        Block rightBoard = leftBoard.getRelative(rightX, 0, rightZ);
+        Block leftLeg = leftBoard.getRelative(BlockFace.DOWN);
+        Block rightLeg = rightBoard.getRelative(BlockFace.DOWN);
+
+        if (leftBoard.getType() == Material.OAK_PLANKS) leftBoard.setType(Material.AIR, false);
+        if (rightBoard.getType() == Material.OAK_PLANKS) rightBoard.setType(Material.AIR, false);
+        if (leftLeg.getType() == Material.OAK_FENCE) leftLeg.setType(Material.AIR, false);
+        if (rightLeg.getType() == Material.OAK_FENCE) rightLeg.setType(Material.AIR, false);
 
         Location dropLoc = canvasFrame.getLocation().clone();
         for (Entity e : canvasFrame.getNearbyEntities(4.0, 4.0, 4.0)) {
@@ -507,7 +469,8 @@ public class StudioManager {
 
         MapView view = plugin.getDatabaseManager().acquireEaselMap(moderator.getWorld());
         view.getRenderers().forEach(view::removeRenderer);
-        view.addRenderer(new MannequinMapRenderer(moderator.getUniqueId(), design));
+        MannequinMapRenderer renderer = new MannequinMapRenderer(moderator.getUniqueId(), design);
+        view.addRenderer(renderer);
 
         ItemStack mapItem = buildMapItem(view);
         MapMeta meta = (MapMeta) mapItem.getItemMeta();
@@ -517,6 +480,12 @@ public class StudioManager {
 
         moderator.getInventory().setItem(slot, mapItem);
         moderatorPreviews.put(moderator.getUniqueId(), new ModeratorMapPreview(previous, slot, view));
+        MapPacketSender.sendFrame(moderator, view, renderer.renderBuffer());
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (moderatorPreviews.containsKey(moderator.getUniqueId())) {
+                MapPacketSender.sendFrame(moderator, view, renderer.renderBuffer());
+            }
+        }, 2L);
         moderator.sendMessage(Component.text("Inspecting '" + design.getName() + "' by " + design.getDesignerName()
                 + ". Press Q or right-click to return to Moderation Queue.", NamedTextColor.AQUA));
     }

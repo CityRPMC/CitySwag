@@ -146,7 +146,7 @@ public class StudioSession {
             this.hoverRegion = nextRegion;
             this.hoverUv = nextUv;
             canvasRenderer.markDirty();
-            player.sendMap(canvasMapView);
+            MapPacketSender.sendFrame(player, canvasMapView, canvasRenderer.renderBuffer());
         }
     }
 
@@ -182,12 +182,10 @@ public class StudioSession {
         canvasRenderer.markDirty();
         Player p = org.bukkit.Bukkit.getPlayer(designerUuid);
         if (p != null && p.isOnline()) {
-            p.sendMap(canvasMapView);
-        }
-        if (updateMannequin) {
-            previewRenderer.markDirty();
-            if (p != null && p.isOnline()) {
-                p.sendMap(previewMapView);
+            MapPacketSender.sendFrame(p, canvasMapView, canvasRenderer.renderBuffer());
+            if (updateMannequin) {
+                previewRenderer.markDirty();
+                MapPacketSender.sendFrame(p, previewMapView, previewRenderer.renderBuffer());
             }
         }
     }
