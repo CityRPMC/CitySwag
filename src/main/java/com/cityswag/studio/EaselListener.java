@@ -34,17 +34,19 @@ public class EaselListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onPlaceOrOpenEasel(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
 
-        // 1. If already seated in studio, route to studio tool handler
+        // 1. If already seated in studio, route to studio tool handler (must run even on RIGHT_CLICK_AIR!)
         StudioSession active = plugin.getStudioManager().getSession(player.getUniqueId());
         if (active != null) {
             handleStudioToolUse(event, player, active);
             return;
         }
+
+        if (event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY) return;
 
         // 2. Placing a new Design Easel on the ground
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && plugin.getItemFactory().isEaselItem(event.getItem())) {

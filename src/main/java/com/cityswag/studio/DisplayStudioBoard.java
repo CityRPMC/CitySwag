@@ -85,9 +85,9 @@ public class DisplayStudioBoard {
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
         this.mannequinBase = easelOrigin.clone().add(
-                rightX * 1.45 + facing.getModX() * 0.25,
+                rightX * 1.45 + facing.getModX() * 0.60,
                 0.0,
-                rightZ * 1.45 + facing.getModZ() * 0.25
+                rightZ * 1.45 + facing.getModZ() * 0.60
         );
     }
 
@@ -132,13 +132,13 @@ public class DisplayStudioBoard {
         // Canvas center sits at y = 1.60, slightly in front of the wooden easel (+0.18 along facing)
         Location canvasCenter = getCanvasCenter();
 
-        // Dark studio frame backdrop just behind the pixels
+        // Dark studio frame backdrop strictly in front of the +0.50 oak plank (+0.56) and behind the +0.60 pixels
         this.canvasBackdrop = spawnSolidQuad(
                 world,
                 canvasCenter.clone().add(
-                        -facing.getModX() * 0.015,
+                        -facing.getModX() * 0.04,
                         -(boardH / 2.0) - 0.05,
-                        -facing.getModZ() * 0.015
+                        -facing.getModZ() * 0.04
                 ),
                 facingYaw,
                 boardW + 0.12f,
@@ -301,9 +301,9 @@ public class DisplayStudioBoard {
 
     public Location getCanvasCenter() {
         return easelOrigin.clone().add(
-                facing.getModX() * 0.25,
+                facing.getModX() * 0.60,
                 1.62,
-                facing.getModZ() * 0.25
+                facing.getModZ() * 0.60
         );
     }
 
@@ -442,6 +442,7 @@ public class DisplayStudioBoard {
             entity.setVisibleByDefault(false);
             entity.setBillboard(Display.Billboard.FIXED);
             entity.setBackgroundColor(color);
+            entity.setBrightness(new Display.Brightness(15, 15));
             entity.setShadowed(false);
             entity.setSeeThrough(false);
             entity.setLineWidth(64);

@@ -244,9 +244,9 @@ public class StudioManager {
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
         Location seatLoc = origin.clone().add(
-                facing.getModX() * 2.25 + rightX * 0.45,
+                facing.getModX() * 2.55 + rightX * 0.45,
                 0.15,
-                facing.getModZ() * 2.25 + rightZ * 0.45
+                facing.getModZ() * 2.55 + rightZ * 0.45
         );
         seatLoc.setYaw(faceToYaw(facing.getOppositeFace()));
         seatLoc.setPitch(0f);
