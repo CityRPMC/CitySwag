@@ -153,16 +153,14 @@ public class EaselListener implements Listener {
                     player.playSound(player.getLocation(), Sound.ENTITY_ARMOR_STAND_PLACE, 0.5f, 1.3f);
                 }
             }
-            case "mirror_redo" -> {
+            case "mirror_underlay" -> {
                 if (rightClick) {
                     session.toggleMirror();
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, session.isMirrorEnabled() ? 1.4f : 0.9f);
                 } else if (leftClick) {
-                    if (session.redo()) {
-                        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
-                    } else {
-                        player.sendActionBar(Component.text("Nothing to redo.", NamedTextColor.GRAY));
-                    }
+                    boolean on = session.getBoard().toggleLeatherUnderlay(session.getDesign());
+                    player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.7f, on ? 1.2f : 0.8f);
+                    player.sendActionBar(Component.text("Leather Armor Underlay: " + (on ? "ON" : "OFF (Bare Mannequin)"), NamedTextColor.GOLD));
                 }
             }
             case "publish_exit" -> {

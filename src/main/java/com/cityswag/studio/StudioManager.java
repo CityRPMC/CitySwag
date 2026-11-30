@@ -274,12 +274,32 @@ public class StudioManager {
         );
         activeSessions.put(player.getUniqueId(), session);
 
-        board.spawnFullStudio(design, session.getActiveRegion(), session.buildHeaderText());
+        java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> fullOutfit = findMatchingCollectionOutfit(design);
+        board.spawnFullStudio(design, fullOutfit, session.getActiveRegion(), session.buildHeaderText());
         board.updateHeader(session.buildHeaderText(), session.getActiveColorRgb());
         equipStudioHotbar(player);
 
         player.sendMessage(Component.text("Studio ready. ", NamedTextColor.GOLD)
-                .append(Component.text("Hold Right-Click to paint, use the Compass (slot 7) to switch garment sides, Q to undo, Shift to stand up.", NamedTextColor.GRAY)));
+                .append(Component.text("Hold Right-Click to paint, use Compass (slot 7) to switch sides & turn mannequin, Q to undo, Shift to stand up.", NamedTextColor.GRAY)));
+    }
+
+    /**
+     * Collects the designer's latest non-revoked pieces from the same Brand + Collection
+     * for the other armor slots so the 3D mannequin shows the complete matching outfit.
+     */
+    private java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> findMatchingCollectionOutfit(ClothingDesign active) {
+        java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> map = new java.util.EnumMap<>(com.cityswag.model.GarmentSlot.class);
+        for (ClothingDesign candidate : plugin.getDatabaseManager().getAllDesigns()) {
+            if (candidate.isRevoked() || candidate.getSlot() == active.getSlot()) continue;
+            if (!candidate.getDesignerUuid().equals(active.getDesignerUuid())) continue;
+            if (!candidate.getCollection().equalsIgnoreCase(active.getCollection())) continue;
+            ClothingDesign existing = map.get(candidate.getSlot());
+            if (existing == null || candidate.getUpdatedAt() > existing.getUpdatedAt()) {
+                map.put(candidate.getSlot(), candidate);
+            }
+        }
+        map.put(active.getSlot(), active);
+        return map;
     }
 
     private void equipStudioHotbar(Player player) {
@@ -308,12 +328,12 @@ public class StudioManager {
                 "Right-click: swatches, saved colors, or #HEX."));
         player.getInventory().setItem(6, f.createStudioTool(
                 Material.COMPASS, "switch_side", "Switch Side / Rotate 3D", NamedTextColor.YELLOW,
-                "Right-click: next garment panel (Front, Back, Sleeves...).",
-                "Left-click: rotate 3D mannequin 45 degrees."));
+                "Right-click: next garment panel (auto-rotates mannequin).",
+                "Left-click: manually rotate 3D mannequin 45 degrees."));
         player.getInventory().setItem(7, f.createStudioTool(
-                Material.AMETHYST_SHARD, "mirror_redo", "Symmetry / Redo", NamedTextColor.GREEN,
+                Material.AMETHYST_SHARD, "mirror_underlay", "Symmetry / Leather Base", NamedTextColor.GREEN,
                 "Right-click: toggle horizontal mirror symmetry.",
-                "Left-click: redo last undone stroke (Q = undo)."));
+                "Left-click: toggle Leather Armor underlay on mannequin."));
         player.getInventory().setItem(8, f.createStudioTool(
                 Material.EMERALD, "publish_exit", "Submit / Save & Exit", NamedTextColor.GREEN,
                 "Right-click: open Submit / Publish menu.",

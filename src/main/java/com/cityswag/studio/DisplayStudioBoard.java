@@ -21,21 +21,16 @@ import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * Seamless, zero-gap TextDisplay studio renderer:
- *  - Left board: zoomed-in UV painting canvas where each pixel is a solid-color
- *    TextDisplay background quad (text = " ", zero font kerning gaps, true 24-bit RGB).
- *  - Right side: 3D wooden tailor's mannequin (STRIPPED_BIRCH_WOOD BlockDisplay limbs)
- *    with seamless solid-RGB TextDisplay garment pixels draped flush on Front and Back.
- *
- * All entities are non-persistent and visible ONLY to the active viewer.
+ *  - Left board: compact, crisp zoomed-in UV painting canvas (true 24-bit RGB quads).
+ *  - Right side: 3D tailor's mannequin displaying Front, Back, AND Left/Right Sides,
+ *    auto-rotating to match the active UV panel, with optional leather armor base underlay
+ *    and full-outfit compositing across matching Brand + Collection pieces.
  */
 public class DisplayStudioBoard {
-    // A single space " " TextDisplay background box is 0.15w x 0.25h blocks at scale 1.0.
-    // Adding ~2% micro-overlap eliminates any sub-pixel seam between adjacent squares.
     private static final float SPACE_BASE_W = 0.15f;
     private static final float SPACE_BASE_H = 0.25f;
 
@@ -44,23 +39,29 @@ public class DisplayStudioBoard {
     private static final Color CANVAS_FRAME = Color.fromARGB(255, 22, 26, 36);
     private static final Color TRANSPARENT = Color.fromARGB(0, 0, 0, 0);
 
+    // Subtle vanilla leather armor base tones so unpainted pixels show leather underneath
+    private static final Color LEATHER_BASE = Color.fromARGB(255, 160, 101, 64);
+    private static final Color LEATHER_STITCH = Color.fromARGB(255, 134, 82, 50);
+
     private final CitySwagPlugin plugin;
     private final Player viewer;
-    private final Location easelOrigin; // center-bottom of the easel stand block
-    private final BlockFace facing;     // direction toward the seated player
+    private final Location easelOrigin;
+    private final BlockFace facing;
     private final float facingYaw;
 
-    // Left UV Canvas state
+    // Left UV Canvas
     private UvRegion activeRegion;
-    private float canvasPixelSize = 0.11f;
+    private float canvasPixelSize = 0.085f;
     private TextDisplay canvasBackdrop;
     private TextDisplay canvasHeader;
-    private TextDisplay[][] canvasPixels; // [localY][localX]
+    private TextDisplay[][] canvasPixels;
     private int hoverLx = -1, hoverLy = -1;
 
-    // Right 3D Mannequin state
+    // Right 3D Mannequin
     private final Location mannequinBase;
     private float mannequinRotDeg = 0f;
+    private boolean leatherUnderlayEnabled = true;
+    private final Map<GarmentSlot, ClothingDesign> outfitBySlot = new EnumMap<>(GarmentSlot.class);
     private final List<LimbBinding> mannequinLimbs = new ArrayList<>();
     private final List<MannequinPixel> mannequinPixels = new ArrayList<>();
 
@@ -68,11 +69,12 @@ public class DisplayStudioBoard {
 
     private record MannequinPixel(
             TextDisplay entity,
+            GarmentSlot slot,
             int uvX,
             int uvY,
+            boolean stitchBorder,
             Vector3f localOffset,
-            float localYawDeg,
-            float pixelSize
+            float localYawDeg
     ) {}
 
     public DisplayStudioBoard(CitySwagPlugin plugin, Player viewer, Location easelOrigin, BlockFace facing) {
@@ -85,32 +87,44 @@ public class DisplayStudioBoard {
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
         this.mannequinBase = easelOrigin.clone().add(
-                rightX * 1.45 + facing.getModX() * 0.60,
+                rightX * 1.22 + facing.getModX() * 0.60,
                 0.0,
-                rightZ * 1.45 + facing.getModZ() * 0.60
+                rightZ * 1.22 + facing.getModZ() * 0.60
         );
     }
 
-    /**
-     * Spawns both the interactive Left UV Canvas (for {@code region}) and the Right 3D Mannequin.
-     */
-    public void spawnFullStudio(ClothingDesign design, UvRegion region, String headerStatus) {
+    public void spawnFullStudio(ClothingDesign activeDesign, Map<GarmentSlot, ClothingDesign> collectionOutfit, UvRegion region, String headerStatus) {
         destroyAll();
-        spawnCanvasForRegion(design, region, headerStatus);
-        spawnMannequin(design);
+        outfitBySlot.clear();
+        if (collectionOutfit != null) outfitBySlot.putAll(collectionOutfit);
+        outfitBySlot.put(activeDesign.getSlot(), activeDesign);
+
+        spawnCanvasForRegion(activeDesign, region, headerStatus);
+        spawnMannequin(activeDesign);
+        setMannequinRotation(idealRotationForRegion(region));
     }
 
-    /**
-     * Spawns ONLY the seamless 3D wooden mannequin (used for Moderator Inspection).
-     */
     public void spawnMannequinOnly(ClothingDesign design) {
         destroyAll();
+        outfitBySlot.clear();
+        outfitBySlot.put(design.getSlot(), design);
         spawnMannequin(design);
     }
 
     public void switchRegion(ClothingDesign design, UvRegion newRegion, String headerStatus) {
         destroyCanvas();
         spawnCanvasForRegion(design, newRegion, headerStatus);
+        setMannequinRotation(idealRotationForRegion(newRegion));
+    }
+
+    public boolean toggleLeatherUnderlay(ClothingDesign activeDesign) {
+        this.leatherUnderlayEnabled = !this.leatherUnderlayEnabled;
+        refreshColors(activeDesign);
+        return leatherUnderlayEnabled;
+    }
+
+    public boolean isLeatherUnderlayEnabled() {
+        return leatherUnderlayEnabled;
     }
 
     private void spawnCanvasForRegion(ClothingDesign design, UvRegion region, String headerStatus) {
@@ -121,33 +135,29 @@ public class DisplayStudioBoard {
         World world = easelOrigin.getWorld();
         if (world == null) return;
 
-        // Fit any UV panel cleanly inside ~1.15 x 1.35 blocks
-        float maxW = 1.15f / region.uvWidth();
-        float maxH = 1.32f / region.uvHeight();
-        this.canvasPixelSize = Math.min(0.13f, Math.min(maxW, maxH));
+        // Compact pixel sizing for comfortable breathing room alongside the 3D mannequin
+        float maxW = 0.82f / region.uvWidth();
+        float maxH = 0.96f / region.uvHeight();
+        this.canvasPixelSize = Math.min(0.095f, Math.min(maxW, maxH));
 
         float boardW = region.uvWidth() * canvasPixelSize;
         float boardH = region.uvHeight() * canvasPixelSize;
-
-        // Canvas center sits at y = 1.60, slightly in front of the wooden easel (+0.18 along facing)
         Location canvasCenter = getCanvasCenter();
 
-        // Dark studio frame backdrop strictly in front of the +0.50 oak plank (+0.56) and behind the +0.60 pixels
         this.canvasBackdrop = spawnSolidQuad(
                 world,
                 canvasCenter.clone().add(
                         -facing.getModX() * 0.04,
-                        -(boardH / 2.0) - 0.05,
+                        -(boardH / 2.0) - 0.04,
                         -facing.getModZ() * 0.04
                 ),
                 facingYaw,
-                boardW + 0.12f,
-                boardH + 0.12f,
+                boardW + 0.10f,
+                boardH + 0.10f,
                 CANVAS_FRAME
         );
 
-        // Crisp header label above the canvas
-        Location headerLoc = canvasCenter.clone().add(0, (boardH / 2.0) + 0.12, 0);
+        Location headerLoc = canvasCenter.clone().add(0, (boardH / 2.0) + 0.10, 0);
         headerLoc.setYaw(facingYaw);
         headerLoc.setPitch(0f);
         this.canvasHeader = world.spawn(headerLoc, TextDisplay.class, td -> {
@@ -155,19 +165,19 @@ public class DisplayStudioBoard {
             td.setVisibleByDefault(false);
             td.setBillboard(Display.Billboard.FIXED);
             td.setBackgroundColor(Color.fromARGB(190, 16, 20, 30));
+            td.setBrightness(new Display.Brightness(15, 15));
             td.setShadowed(false);
-            td.setLineWidth(400);
+            td.setLineWidth(420);
             td.setTransformation(new Transformation(
                     new Vector3f(0f, 0f, 0f),
                     new AxisAngle4f(),
-                    new Vector3f(0.55f, 0.55f, 0.55f),
+                    new Vector3f(0.45f, 0.45f, 0.45f),
                     new AxisAngle4f()
             ));
             td.text(Component.text(headerStatus, NamedTextColor.WHITE));
         });
         viewer.showEntity(plugin, canvasHeader);
 
-        // Spawn the seamless pixel grid
         this.canvasPixels = new TextDisplay[region.uvHeight()][region.uvWidth()];
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
@@ -196,14 +206,10 @@ public class DisplayStudioBoard {
         }
     }
 
-    /**
-     * Updates the hover highlight on the Left UV Canvas (O(1): touches at most 2 TextDisplays).
-     */
     public void updateHover(ClothingDesign design, int newLx, int newLy) {
         if (activeRegion == null || canvasPixels == null) return;
         if (newLx == hoverLx && newLy == hoverLy) return;
 
-        // Restore previous hovered pixel
         if (hoverLx >= 0 && hoverLy >= 0 && hoverLy < activeRegion.uvHeight() && hoverLx < activeRegion.uvWidth()) {
             TextDisplay prev = canvasPixels[hoverLy][hoverLx];
             if (prev != null && prev.isValid()) {
@@ -214,32 +220,29 @@ public class DisplayStudioBoard {
         hoverLx = newLx;
         hoverLy = newLy;
 
-        // Brighten newly hovered pixel so designer sees exact brush target
         if (hoverLx >= 0 && hoverLy >= 0 && hoverLy < activeRegion.uvHeight() && hoverLx < activeRegion.uvWidth()) {
             TextDisplay cur = canvasPixels[hoverLy][hoverLx];
             if (cur != null && cur.isValid()) {
                 Color base = resolveCanvasColor(design, activeRegion, hoverLx, hoverLy);
-                Color highlight = Color.fromARGB(
+                cur.setBackgroundColor(Color.fromARGB(
                         255,
                         Math.min(255, base.getRed() + 70),
                         Math.min(255, base.getGreen() + 70),
                         Math.min(255, base.getBlue() + 70)
-                );
-                cur.setBackgroundColor(highlight);
+                ));
             }
         }
     }
 
-    /**
-     * Refreshes all visible canvas pixels AND all 3D mannequin garment pixels in-place (zero respawning!).
-     */
-    public void refreshColors(ClothingDesign design) {
+    public void refreshColors(ClothingDesign activeDesign) {
+        outfitBySlot.put(activeDesign.getSlot(), activeDesign);
+
         if (activeRegion != null && canvasPixels != null) {
             for (int ly = 0; ly < activeRegion.uvHeight(); ly++) {
                 for (int lx = 0; lx < activeRegion.uvWidth(); lx++) {
                     TextDisplay td = canvasPixels[ly][lx];
                     if (td != null && td.isValid()) {
-                        Color col = resolveCanvasColor(design, activeRegion, lx, ly);
+                        Color col = resolveCanvasColor(activeDesign, activeRegion, lx, ly);
                         if (lx == hoverLx && ly == hoverLy) {
                             col = Color.fromARGB(255,
                                     Math.min(255, col.getRed() + 70),
@@ -254,19 +257,22 @@ public class DisplayStudioBoard {
 
         for (MannequinPixel mp : mannequinPixels) {
             if (!mp.entity().isValid()) continue;
-            int argb = design.getPixel(mp.uvX(), mp.uvY());
-            if (((argb >>> 24) & 0xFF) >= 128) {
-                mp.entity().setBackgroundColor(Color.fromARGB(255, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
-            } else {
-                mp.entity().setBackgroundColor(TRANSPARENT);
+            ClothingDesign slotDesign = outfitBySlot.get(mp.slot());
+            if (slotDesign != null) {
+                int argb = slotDesign.getPixel(mp.uvX(), mp.uvY());
+                if (((argb >>> 24) & 0xFF) >= 128) {
+                    mp.entity().setBackgroundColor(Color.fromARGB(255, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+                    continue;
+                }
+                if (leatherUnderlayEnabled) {
+                    mp.entity().setBackgroundColor(mp.stitchBorder() ? LEATHER_STITCH : LEATHER_BASE);
+                    continue;
+                }
             }
+            mp.entity().setBackgroundColor(TRANSPARENT);
         }
     }
 
-    /**
-     * Raycasts from the player's eye onto the Left UV Canvas plane.
-     * Returns {localX, localY} inside {@code activeRegion}, or null if missed.
-     */
     public int[] raycastLocalPixel(Player player) {
         if (activeRegion == null) return null;
         Vector normal = new Vector(facing.getModX(), 0, facing.getModZ());
@@ -302,7 +308,7 @@ public class DisplayStudioBoard {
     public Location getCanvasCenter() {
         return easelOrigin.clone().add(
                 facing.getModX() * 0.60,
-                1.62,
+                1.52,
                 facing.getModZ() * 0.60
         );
     }
@@ -311,54 +317,73 @@ public class DisplayStudioBoard {
         return activeRegion;
     }
 
-    // ---- Seamless 3D Wooden Mannequin (BlockDisplay limbs + gapless TextDisplay garment pixels) ----
+    // ---- Full-Outfit 3D Wooden Mannequin (Front + Back + Left/Right Sides) ----
 
-    private void spawnMannequin(ClothingDesign design) {
+    private void spawnMannequin(ClothingDesign activeDesign) {
         World world = mannequinBase.getWorld();
         if (world == null) return;
 
-        float px = 0.0625f; // exact 1/16 block per Minecraft pixel
+        float px = 0.0625f;
 
-        // 6 solid 3D wooden mannequin limbs (Minecraft Steve proportions)
-        addLimb(world, new Vector3f(-0.25f, 1.50f, -0.25f), new Vector3f(0.50f, 0.50f, 0.50f)); // Head (8x8x8)
-        addLimb(world, new Vector3f(-0.25f, 0.75f, -0.125f), new Vector3f(0.50f, 0.75f, 0.25f)); // Torso (8x12x4)
-        addLimb(world, new Vector3f(-0.50f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f)); // Right Arm
-        addLimb(world, new Vector3f(0.25f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));  // Left Arm
-        addLimb(world, new Vector3f(-0.25f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f)); // Right Leg
-        addLimb(world, new Vector3f(0.00f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));  // Left Leg
+        // 6 wooden mannequin limbs (Minecraft Steve proportions)
+        addLimb(world, new Vector3f(-0.25f, 1.50f, -0.25f), new Vector3f(0.50f, 0.50f, 0.50f)); // Head
+        addLimb(world, new Vector3f(-0.25f, 0.75f, -0.125f), new Vector3f(0.50f, 0.75f, 0.25f)); // Torso
+        addLimb(world, new Vector3f(-0.50f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f)); // R-Arm
+        addLimb(world, new Vector3f(0.25f, 0.75f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));  // L-Arm
+        addLimb(world, new Vector3f(-0.25f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f)); // R-Leg
+        addLimb(world, new Vector3f(0.00f, 0.00f, -0.125f), new Vector3f(0.25f, 0.75f, 0.25f));  // L-Leg
 
-        // Drape seamless TextDisplay pixel quads flush (+0.008) on Front & Back of the active garment slot
-        GarmentSlot slot = design.getSlot();
-        switch (slot) {
-            case HELMET -> {
-                addMannequinGrid(world, 8, 8, 8, 8, -0.25f, 1.50f, 0.258f, 0f, px, false);    // Front
-                addMannequinGrid(world, 24, 8, 8, 8, 0.25f, 1.50f, -0.258f, 180f, px, false); // Back
-            }
-            case CHESTPLATE -> {
-                addMannequinGrid(world, 20, 20, 8, 12, -0.25f, 0.75f, 0.133f, 0f, px, false);   // Torso Front
-                addMannequinGrid(world, 32, 20, 8, 12, 0.25f, 0.75f, -0.133f, 180f, px, false); // Torso Back
-                addMannequinGrid(world, 44, 20, 4, 12, -0.50f, 0.75f, 0.133f, 0f, px, false);   // R-Arm Front
-                addMannequinGrid(world, 44, 20, 4, 12, 0.25f, 0.75f, 0.133f, 0f, px, true);     // L-Arm Front
-                addMannequinGrid(world, 52, 20, 4, 12, -0.25f, 0.75f, -0.133f, 180f, px, false);// R-Arm Back
-                addMannequinGrid(world, 52, 20, 4, 12, 0.50f, 0.75f, -0.133f, 180f, px, true);  // L-Arm Back
-            }
-            case LEGGINGS -> {
-                addMannequinGrid(world, 20, 27, 8, 5, -0.25f, 0.75f, 0.133f, 0f, px, false);    // Waist Front
-                addMannequinGrid(world, 32, 27, 8, 5, 0.25f, 0.75f, -0.133f, 180f, px, false);  // Waist Back
-                addMannequinGrid(world, 4, 20, 4, 12, -0.25f, 0.00f, 0.133f, 0f, px, false);    // R-Leg Front
-                addMannequinGrid(world, 4, 20, 4, 12, 0.00f, 0.00f, 0.133f, 0f, px, true);      // L-Leg Front
-                addMannequinGrid(world, 12, 20, 4, 12, 0.00f, 0.00f, -0.133f, 180f, px, false); // R-Leg Back
-                addMannequinGrid(world, 12, 20, 4, 12, 0.25f, 0.00f, -0.133f, 180f, px, true);  // L-Leg Back
-            }
-            case BOOTS -> {
-                addMannequinGrid(world, 4, 25, 4, 7, -0.25f, 0.00f, 0.133f, 0f, px, false);     // R-Boot Front
-                addMannequinGrid(world, 4, 25, 4, 7, 0.00f, 0.00f, 0.133f, 0f, px, true);       // L-Boot Front
-                addMannequinGrid(world, 12, 25, 4, 7, 0.00f, 0.00f, -0.133f, 180f, px, false);  // R-Boot Back
-                addMannequinGrid(world, 12, 25, 4, 7, 0.25f, 0.00f, -0.133f, 180f, px, true);   // L-Boot Back
-            }
+        // Spawn pixel overlays for every slot present in the full outfit (active draft + matching collection pieces)
+        for (GarmentSlot slot : outfitBySlot.keySet()) {
+            spawnSlotPixels(world, slot, px);
         }
 
-        refreshColors(design);
+        refreshColors(activeDesign);
+    }
+
+    private void spawnSlotPixels(World world, GarmentSlot slot, float px) {
+        // Slight radial offset so boots layer cleanly over leggings
+        float zOff = (slot == GarmentSlot.BOOTS) ? 0.014f : 0.008f;
+
+        switch (slot) {
+            case HELMET -> {
+                addGridZ(world, slot, 8, 8, 8, 8, -0.25f, 1.50f, 0.25f + zOff, 0f, px, false);      // Front
+                addGridZ(world, slot, 24, 8, 8, 8, 0.25f, 1.50f, -0.25f - zOff, 180f, px, false);   // Back
+                addGridX(world, slot, 0, 8, 8, 8, -0.25f - zOff, 1.50f, -0.25f, 90f, px, false);    // Right
+                addGridX(world, slot, 16, 8, 8, 8, 0.25f + zOff, 1.50f, 0.25f, -90f, px, false);    // Left
+            }
+            case CHESTPLATE -> {
+                addGridZ(world, slot, 20, 20, 8, 12, -0.25f, 0.75f, 0.125f + zOff, 0f, px, false);  // Torso Front
+                addGridZ(world, slot, 32, 20, 8, 12, 0.25f, 0.75f, -0.125f - zOff, 180f, px, false);// Torso Back
+                addGridX(world, slot, 16, 20, 4, 12, -0.25f - zOff, 0.75f, -0.125f, 90f, px, false);// Torso Right
+                addGridX(world, slot, 28, 20, 4, 12, 0.25f + zOff, 0.75f, 0.125f, -90f, px, false); // Torso Left
+
+                addGridZ(world, slot, 44, 20, 4, 12, -0.50f, 0.75f, 0.125f + zOff, 0f, px, false);  // R-Arm Front
+                addGridZ(world, slot, 44, 20, 4, 12, 0.25f, 0.75f, 0.125f + zOff, 0f, px, true);    // L-Arm Front
+                addGridZ(world, slot, 52, 20, 4, 12, -0.25f, 0.75f, -0.125f - zOff, 180f, px, false);// R-Arm Back
+                addGridZ(world, slot, 52, 20, 4, 12, 0.50f, 0.75f, -0.125f - zOff, 180f, px, true); // L-Arm Back
+                addGridX(world, slot, 40, 20, 4, 12, -0.50f - zOff, 0.75f, -0.125f, 90f, px, false);// R-Arm Outer
+                addGridX(world, slot, 40, 20, 4, 12, 0.50f + zOff, 0.75f, 0.125f, -90f, px, true);  // L-Arm Outer
+            }
+            case LEGGINGS -> {
+                addGridZ(world, slot, 20, 27, 8, 5, -0.25f, 0.75f, 0.125f + zOff, 0f, px, false);   // Waist Front
+                addGridZ(world, slot, 32, 27, 8, 5, 0.25f, 0.75f, -0.125f - zOff, 180f, px, false); // Waist Back
+                addGridZ(world, slot, 4, 20, 4, 12, -0.25f, 0.00f, 0.125f + zOff, 0f, px, false);   // R-Leg Front
+                addGridZ(world, slot, 4, 20, 4, 12, 0.00f, 0.00f, 0.125f + zOff, 0f, px, true);     // L-Leg Front
+                addGridZ(world, slot, 12, 20, 4, 12, 0.00f, 0.00f, -0.125f - zOff, 180f, px, false);// R-Leg Back
+                addGridZ(world, slot, 12, 20, 4, 12, 0.25f, 0.00f, -0.125f - zOff, 180f, px, true); // L-Leg Back
+                addGridX(world, slot, 0, 20, 4, 12, -0.25f - zOff, 0.00f, -0.125f, 90f, px, false); // R-Leg Outer
+                addGridX(world, slot, 0, 20, 4, 12, 0.25f + zOff, 0.00f, 0.125f, -90f, px, true);   // L-Leg Outer
+            }
+            case BOOTS -> {
+                addGridZ(world, slot, 4, 25, 4, 7, -0.25f, 0.00f, 0.125f + zOff, 0f, px, false);    // R-Boot Front
+                addGridZ(world, slot, 4, 25, 4, 7, 0.00f, 0.00f, 0.125f + zOff, 0f, px, true);      // L-Boot Front
+                addGridZ(world, slot, 12, 25, 4, 7, 0.00f, 0.00f, -0.125f - zOff, 180f, px, false); // R-Boot Back
+                addGridZ(world, slot, 12, 25, 4, 7, 0.25f, 0.00f, -0.125f - zOff, 180f, px, true);  // L-Boot Back
+                addGridX(world, slot, 0, 25, 4, 7, -0.25f - zOff, 0.00f, -0.125f, 90f, px, false);  // R-Boot Outer
+                addGridX(world, slot, 0, 25, 4, 7, 0.25f + zOff, 0.00f, 0.125f, -90f, px, true);    // L-Boot Outer
+            }
+        }
     }
 
     private void addLimb(World world, Vector3f localPos, Vector3f scale) {
@@ -378,30 +403,62 @@ public class DisplayStudioBoard {
         mannequinLimbs.add(new LimbBinding(bd, localPos, scale));
     }
 
-    private void addMannequinGrid(
-            World world,
+    /** Front/Back grid aligned along local X at fixed Z. */
+    private void addGridZ(
+            World world, GarmentSlot slot,
             int uvX, int uvY, int w, int h,
             float startX, float bottomY, float z,
-            float localYawDeg,
-            float pxSize,
-            boolean mirrorX
+            float localYawDeg, float pxSize, boolean mirrorX
     ) {
         float dirX = (localYawDeg == 180f) ? -1f : 1f;
         for (int ly = 0; ly < h; ly++) {
             for (int lx = 0; lx < w; lx++) {
                 int sampleCol = mirrorX ? (w - 1 - lx) : lx;
+                boolean stitch = (lx == 0 || lx == w - 1 || ly == 0 || ly == h - 1);
                 float cx = startX + dirX * (lx + 0.5f) * pxSize;
                 float cy = bottomY + (h - 1 - ly) * pxSize;
                 Vector3f local = new Vector3f(cx, cy, z);
                 Location loc = transformMannequinPoint(local, localYawDeg);
                 TextDisplay td = spawnSolidQuad(world, loc, loc.getYaw(), pxSize * 1.04f, pxSize * 1.04f, TRANSPARENT);
-                mannequinPixels.add(new MannequinPixel(td, uvX + sampleCol, uvY + ly, local, localYawDeg, pxSize));
+                mannequinPixels.add(new MannequinPixel(td, slot, uvX + sampleCol, uvY + ly, stitch, local, localYawDeg));
             }
         }
     }
 
+    /** Left/Right side grid aligned along local Z at fixed X. */
+    private void addGridX(
+            World world, GarmentSlot slot,
+            int uvX, int uvY, int w, int h,
+            float x, float bottomY, float startZ,
+            float localYawDeg, float pxSize, boolean mirrorX
+    ) {
+        // localYawDeg == 90 faces -X (Right side): columns run from -Z to +Z (+1)
+        // localYawDeg == -90 faces +X (Left side): columns run from +Z to -Z (-1)
+        float dirZ = (localYawDeg == -90f) ? -1f : 1f;
+        for (int ly = 0; ly < h; ly++) {
+            for (int lx = 0; lx < w; lx++) {
+                int sampleCol = mirrorX ? (w - 1 - lx) : lx;
+                boolean stitch = (lx == 0 || lx == w - 1 || ly == 0 || ly == h - 1);
+                float cz = startZ + dirZ * (lx + 0.5f) * pxSize;
+                float cy = bottomY + (h - 1 - ly) * pxSize;
+                Vector3f local = new Vector3f(x, cy, cz);
+                Location loc = transformMannequinPoint(local, localYawDeg);
+                TextDisplay td = spawnSolidQuad(world, loc, loc.getYaw(), pxSize * 1.04f, pxSize * 1.04f, TRANSPARENT);
+                mannequinPixels.add(new MannequinPixel(td, slot, uvX + sampleCol, uvY + ly, stitch, local, localYawDeg));
+            }
+        }
+    }
+
+    public void setMannequinRotation(float deg) {
+        this.mannequinRotDeg = ((deg % 360f) + 360f) % 360f;
+        applyMannequinTransform();
+    }
+
     public void rotateMannequin(float deltaDeg) {
-        this.mannequinRotDeg = (this.mannequinRotDeg + deltaDeg) % 360f;
+        setMannequinRotation(this.mannequinRotDeg + deltaDeg);
+    }
+
+    private void applyMannequinTransform() {
         for (LimbBinding limb : mannequinLimbs) {
             if (limb.entity().isValid()) {
                 limb.entity().teleport(transformMannequinPoint(limb.localOffset(), 0f));
@@ -414,13 +471,21 @@ public class DisplayStudioBoard {
         }
     }
 
+    private float idealRotationForRegion(UvRegion region) {
+        String lbl = region.label().toUpperCase(Locale.ROOT);
+        if (lbl.contains("BACK") || lbl.endsWith("-B")) return 180f;
+        if (lbl.contains("R-SIDE") || lbl.equals("RIGHT") || lbl.contains("OUTER") || lbl.endsWith("-O") || lbl.equals("WAIST-S")) return -90f;
+        if (lbl.contains("L-SIDE") || lbl.equals("LEFT") || lbl.contains("INNER") || lbl.endsWith("-I")) return 90f;
+        if (lbl.equals("TOP") || lbl.equals("SHLDR") || lbl.equals("NECK") || lbl.equals("LEG-T")) return 35f;
+        return 0f;
+    }
+
     private Location transformMannequinPoint(Vector3f local, float extraYawDeg) {
         float totalYaw = facingYaw + mannequinRotDeg;
         double rad = Math.toRadians(totalYaw);
         double cos = Math.cos(rad);
         double sin = Math.sin(rad);
 
-        // Minecraft yaw: 0 = +Z (South), 90 = -X (West), 180 = -Z (North), -90 = +X (East)
         double wx = local.x * cos - local.z * sin;
         double wz = local.x * sin + local.z * cos;
 
