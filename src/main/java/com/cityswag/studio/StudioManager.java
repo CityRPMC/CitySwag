@@ -49,8 +49,11 @@ public class StudioManager {
      * 20 TPS cursor tracker ONLY for players currently seated at an easel (O(activeSessions)).
      */
     private void startCursorTickTask() {
+        final int[] tick = {0};
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (activeSessions.isEmpty()) return;
+            tick[0]++;
+            boolean sendHud = (tick[0] % 10) == 0;
             for (StudioSession session : activeSessions.values()) {
                 Player p = Bukkit.getPlayer(session.getDesignerUuid());
                 if (p == null || !p.isOnline() || !session.getEaselFrame().isValid()) {
@@ -58,6 +61,15 @@ public class StudioManager {
                     continue;
                 }
                 session.updateHoverCursor(p);
+                if (sendHud) {
+                    p.sendActionBar(Component.text(session.getActiveTool().getDisplayName(), NamedTextColor.AQUA)
+                            .append(Component.text(" | ", NamedTextColor.DARK_GRAY))
+                            .append(Component.text(PaletteUtil.toHex(session.getActiveColorRgb()),
+                                    net.kyori.adventure.text.format.TextColor.color(session.getActiveColorRgb())))
+                            .append(Component.text(" | Sym: " + (session.isMirrorEnabled() ? "ON" : "OFF"),
+                                    session.isMirrorEnabled() ? NamedTextColor.YELLOW : NamedTextColor.GRAY))
+                            .append(Component.text(" | Hold R-Click: Draw · Q: Undo · Shift: Exit", NamedTextColor.GRAY)));
+                }
             }
         }, 1L, 1L);
     }
@@ -104,6 +116,7 @@ public class StudioManager {
         // Spawn Left (Drawing Canvas) and Right (Live Mannequin Preview) upright GlowItemFrames
         GlowItemFrame canvasFrame = spawnFixedFrame(leftCanvasBlock.getLocation(), facing);
         GlowItemFrame previewFrame = spawnFixedFrame(rightPreviewBlock.getLocation(), facing);
+        applyIdleCanvas(canvasFrame, previewFrame);
 
         String groupId = canvasFrame.getUniqueId().toString();
         var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
@@ -125,6 +138,17 @@ public class StudioManager {
         return true;
     }
 
+    private void applyIdleCanvas(ItemFrame canvasFrame, ItemFrame previewFrame) {
+        ItemStack blankCanvas = new ItemStack(Material.WHITE_WOOL);
+        ItemStack blankBoard = new ItemStack(Material.LIGHT_GRAY_WOOL);
+        if (canvasFrame != null && canvasFrame.isValid()) {
+            canvasFrame.setItem(blankCanvas, false);
+        }
+        if (previewFrame != null && previewFrame.isValid()) {
+            previewFrame.setItem(blankBoard, false);
+        }
+    }
+
     private GlowItemFrame spawnFixedFrame(Location blockLoc, BlockFace facing) {
         return blockLoc.getWorld().spawn(blockLoc, GlowItemFrame.class, frame -> {
             frame.setFacingDirection(facing, true);
@@ -137,29 +161,30 @@ public class StudioManager {
     private void spawnWoodenFrameParts(World world, Location leftBaseBlockLoc, BlockFace facing, String groupId) {
         float yaw = faceToYaw(facing);
         var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
-        // Origin at center-bottom of the Left Base block, rotated so local +X = viewer's right, +Z = forward (facing)
+        // Origin at center-bottom of Left Base block.
+        // GlowItemFrames sit at local z = -0.46875 (map face at -0.4375), so the wooden backing board
+        // MUST sit strictly behind z = -0.50 (front face at -0.51) so it NEVER covers the maps!
         Location origin = leftBaseBlockLoc.clone().add(0.5, 0.0, 0.5);
 
-        // 1. Main oak backing board behind both 1x1 canvases (width 2.12, height 1.12, depth 0.08)
+        // 1. Oak backing board strictly behind both 1x1 canvases (z = -0.59 to -0.51)
         spawnDisplayPart(world, origin, yaw, Material.OAK_PLANKS,
-                new Vector3f(-0.56f, 0.94f, -0.50f), new Vector3f(2.12f, 1.12f, 0.08f), groupKey, groupId);
+                new Vector3f(-0.56f, 0.94f, -0.59f), new Vector3f(2.12f, 1.12f, 0.08f), groupKey, groupId);
 
-        // 2. Dark oak brush tray ledge beneath the canvases
+        // 2. Dark oak brush tray ledge beneath the canvases (y = 0.85..0.94, extends slightly forward)
         spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
-                new Vector3f(-0.60f, 0.86f, -0.44f), new Vector3f(2.20f, 0.09f, 0.22f), groupKey, groupId);
+                new Vector3f(-0.60f, 0.85f, -0.59f), new Vector3f(2.20f, 0.09f, 0.24f), groupKey, groupId);
 
-        // 3. Top dark oak trim rail
+        // 3. Top dark oak trim rail above the canvases (y = 2.04..2.12)
         spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
-                new Vector3f(-0.58f, 2.04f, -0.48f), new Vector3f(2.16f, 0.08f, 0.14f), groupKey, groupId);
+                new Vector3f(-0.58f, 2.04f, -0.59f), new Vector3f(2.16f, 0.08f, 0.16f), groupKey, groupId);
 
-        // 4. Three sturdy spruce legs grounded flush at y = 0.0
+        // 4. Three sturdy spruce legs grounded flush at y = 0.0 behind the frame
         spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(-0.48f, 0.0f, -0.46f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
+                new Vector3f(-0.48f, 0.0f, -0.58f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
         spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(1.36f, 0.0f, -0.46f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
-        // Back stabilizer leg angled behind center
+                new Vector3f(1.36f, 0.0f, -0.58f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
         spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
-                new Vector3f(0.44f, 0.0f, -0.78f), new Vector3f(0.12f, 1.55f, 0.12f), groupKey, groupId);
+                new Vector3f(0.44f, 0.0f, -0.88f), new Vector3f(0.12f, 1.55f, 0.12f), groupKey, groupId);
     }
 
     private void spawnDisplayPart(
@@ -349,13 +374,15 @@ public class StudioManager {
             previewFrame.setItem(buildMapItem(previewMap), false);
         }
 
-        // 3. Seat player squarely in front of the upright Left Canvas (ArtMap style!)
+        // 3. Seat player centered in front of the 2-panel easel so both Canvas and Preview are in view
         Location returnLoc = player.getLocation().clone();
         BlockFace facing = easelFrame.getFacing();
+        int rightX = facing.getModZ();
+        int rightZ = -facing.getModX();
         Location seatLoc = easelFrame.getLocation().clone().add(
-                facing.getModX() * 1.65,
+                facing.getModX() * 1.95 + rightX * 0.42,
                 -0.95,
-                facing.getModZ() * 1.65
+                facing.getModZ() * 1.95 + rightZ * 0.42
         );
         seatLoc.setYaw(faceToYaw(facing.getOppositeFace()));
         seatLoc.setPitch(0f);
@@ -387,6 +414,11 @@ public class StudioManager {
 
         equipStudioHotbar(player);
         session.refreshVisuals(true);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (activeSessions.get(player.getUniqueId()) == session) {
+                session.refreshVisuals(true);
+            }
+        }, 2L);
 
         player.sendMessage(Component.text("Seated at Design Easel. ", NamedTextColor.GOLD)
                 .append(Component.text("Hold Right-Click to draw, Left-Click to pick color, Q to undo, Shift to stand up & save.", NamedTextColor.GRAY)));
@@ -447,10 +479,7 @@ public class StudioManager {
                 plugin.getDatabaseManager().saveDesign(session.getDesign());
             }
             if (session.getEaselFrame().isValid()) {
-                session.getEaselFrame().setItem(null, false);
-            }
-            if (session.getPreviewFrame() != null && session.getPreviewFrame().isValid()) {
-                session.getPreviewFrame().setItem(null, false);
+                applyIdleCanvas(session.getEaselFrame(), session.getPreviewFrame());
             }
             plugin.getDatabaseManager().releaseEaselMap(session.getCanvasMapView());
             plugin.getDatabaseManager().releaseEaselMap(session.getPreviewMapView());

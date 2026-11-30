@@ -146,6 +146,7 @@ public class StudioSession {
             this.hoverRegion = nextRegion;
             this.hoverUv = nextUv;
             canvasRenderer.markDirty();
+            player.sendMap(canvasMapView);
         }
     }
 
@@ -179,8 +180,15 @@ public class StudioSession {
 
     public void refreshVisuals(boolean updateMannequin) {
         canvasRenderer.markDirty();
+        Player p = org.bukkit.Bukkit.getPlayer(designerUuid);
+        if (p != null && p.isOnline()) {
+            p.sendMap(canvasMapView);
+        }
         if (updateMannequin) {
             previewRenderer.markDirty();
+            if (p != null && p.isOnline()) {
+                p.sendMap(previewMapView);
+            }
         }
     }
 
