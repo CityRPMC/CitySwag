@@ -8,8 +8,9 @@ import com.cityswag.model.GarmentTemplate;
 import com.cityswag.storage.DatabaseManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -17,38 +18,28 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.MapMeta;
-import org.bukkit.map.MapView;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.util.Transformation;
-import org.joml.AxisAngle4f;
-import org.joml.Vector3f;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Orchestrates standing 2-panel ArtMap-style wooden easels, seated painting sessions,
- * 20 TPS live hover cursor updates, pooled MapViews, and seamless held-map moderator previews.
+ * Manages placed Design Easels (OAK_FENCE + OAK_PLANKS stand with floating label),
+ * seated TextDisplay studio sessions (DisplayStudioBoard), and moderator 3D mannequin inspection.
  */
 public class StudioManager {
     private final CitySwagPlugin plugin;
     private final Map<UUID, StudioSession> activeSessions = new ConcurrentHashMap<>();
-    private final Map<UUID, ItemFrame> pendingEaselSelection = new ConcurrentHashMap<>();
-    private final Map<UUID, ModeratorMapPreview> moderatorPreviews = new ConcurrentHashMap<>();
-
-    private record ModeratorMapPreview(ItemStack previousMainHand, int slot, MapView mapView) {}
+    private final Map<UUID, DatabaseManager.PlacedEasel> pendingEaselSelection = new ConcurrentHashMap<>();
+    private final Map<UUID, DisplayStudioBoard> moderatorPreviews = new ConcurrentHashMap<>();
 
     public StudioManager(CitySwagPlugin plugin) {
         this.plugin = plugin;
-        startCursorTickTask();
+        startHoverAndHudTask();
     }
 
-    /**
-     * 20 TPS cursor tracker ONLY for players currently seated at an easel (O(activeSessions)).
-     */
-    private void startCursorTickTask() {
+    private void startHoverAndHudTask() {
         final int[] tick = {0};
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (activeSessions.isEmpty()) return;
@@ -56,19 +47,17 @@ public class StudioManager {
             boolean sendHud = (tick[0] % 10) == 0;
             for (StudioSession session : activeSessions.values()) {
                 Player p = Bukkit.getPlayer(session.getDesignerUuid());
-                if (p == null || !p.isOnline() || !session.getEaselFrame().isValid()) {
+                if (p == null || !p.isOnline()) {
                     endSession(session.getDesignerUuid(), true);
                     continue;
                 }
-                session.updateHoverCursor(p);
+                session.updateHover(p);
                 if (sendHud) {
-                    p.sendActionBar(Component.text(session.getActiveTool().getDisplayName(), NamedTextColor.AQUA)
+                    p.sendActionBar(Component.text(session.getActiveRegion().label() + " · " + session.getActiveTool().getDisplayName(), NamedTextColor.AQUA)
                             .append(Component.text(" | ", NamedTextColor.DARK_GRAY))
                             .append(Component.text(PaletteUtil.toHex(session.getActiveColorRgb()),
-                                    net.kyori.adventure.text.format.TextColor.color(session.getActiveColorRgb())))
-                            .append(Component.text(" | Sym: " + (session.isMirrorEnabled() ? "ON" : "OFF"),
-                                    session.isMirrorEnabled() ? NamedTextColor.YELLOW : NamedTextColor.GRAY))
-                            .append(Component.text(" | Hold R-Click: Draw · Q: Undo · Shift: Exit", NamedTextColor.GRAY)));
+                                    TextColor.color(session.getActiveColorRgb())))
+                            .append(Component.text(" | R-Click: Draw · L-Click: Pick · Q: Undo · Shift: Exit", NamedTextColor.GRAY)));
                 }
             }
         }, 1L, 1L);
@@ -88,12 +77,7 @@ public class StudioManager {
     }
 
     /**
-     * Spawns a standing 2-wide real-block ArtMap-style studio easel on top of {@code groundBlock}
-     * facing toward {@code player}.
-     * Structure (works identically on all 4 compass directions, zero BlockDisplay occlusion):
-     *   Back row:  2x OAK_FENCE legs (y+1) + 2x OAK_PLANKS backing blocks (y+2)
-     *   Front row: 2x upright GlowItemFrames mounted flush on the front face of the oak planks
-     *              (Left = UV Drawing Canvas, Right = Live Mannequin Preview)
+     * Places a compact standing Design Easel (OAK_FENCE base + OAK_PLANKS top + floating TextDisplay sign).
      */
     public boolean spawnStandingEasel(Player player, Block groundBlock) {
         World world = groundBlock.getWorld();
@@ -103,151 +87,80 @@ public class StudioManager {
             facing = BlockFace.SOUTH;
         }
 
-        int rightX = facing.getModZ();
-        int rightZ = -facing.getModX();
-
-        Block leftLeg = groundBlock.getRelative(BlockFace.UP);
-        Block rightLeg = leftLeg.getRelative(rightX, 0, rightZ);
-        Block leftBoard = leftLeg.getRelative(BlockFace.UP);
-        Block rightBoard = rightLeg.getRelative(BlockFace.UP);
-
-        Block leftCanvasBlock = leftBoard.getRelative(facing);
-        Block rightPreviewBlock = rightBoard.getRelative(facing);
-
-        if (!leftLeg.isPassable() || !rightLeg.isPassable()
-                || !leftBoard.isPassable() || !rightBoard.isPassable()
-                || !leftCanvasBlock.isPassable() || !rightPreviewBlock.isPassable()) {
-            player.sendMessage(Component.text("Clear a 2x2x2 space above this block to set up the easel.", NamedTextColor.RED));
+        Block leg = groundBlock.getRelative(BlockFace.UP);
+        Block board = leg.getRelative(BlockFace.UP);
+        if (!leg.isPassable() || !board.isPassable()) {
+            player.sendMessage(Component.text("Clear 2 vertical blocks above this spot to place the easel.", NamedTextColor.RED));
             return false;
         }
 
-        // Place grounded wooden stand + solid backing blocks
-        leftLeg.setType(Material.OAK_FENCE, false);
-        rightLeg.setType(Material.OAK_FENCE, false);
-        leftBoard.setType(Material.OAK_PLANKS, false);
-        rightBoard.setType(Material.OAK_PLANKS, false);
+        leg.setType(Material.OAK_FENCE, false);
+        board.setType(Material.OAK_PLANKS, false);
 
-        // Mount both GlowItemFrames physically IN FRONT of the solid oak planks facing the player
-        GlowItemFrame canvasFrame = spawnFixedFrame(leftCanvasBlock.getLocation(), facing);
-        GlowItemFrame previewFrame = spawnFixedFrame(rightPreviewBlock.getLocation(), facing);
-        applyIdleCanvas(canvasFrame, previewFrame);
-
-        String groupId = canvasFrame.getUniqueId().toString();
-        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
-        canvasFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
-        previewFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
+        UUID easelId = UUID.randomUUID();
+        Location labelLoc = board.getLocation().add(0.5, 1.15, 0.5);
+        world.spawn(labelLoc, TextDisplay.class, td -> {
+            td.setBillboard(Display.Billboard.CENTER);
+            td.setBackgroundColor(Color.fromARGB(160, 18, 22, 32));
+            td.text(Component.text("Design Easel\n", NamedTextColor.GOLD)
+                    .append(Component.text("Right-click to paint", NamedTextColor.GRAY)));
+            td.getPersistentDataContainer().set(plugin.getItemFactory().KEY_EASEL_GROUP, PersistentDataType.STRING, easelId.toString());
+        });
 
         plugin.getDatabaseManager().saveEasel(new DatabaseManager.PlacedEasel(
-                canvasFrame.getUniqueId(),
+                easelId,
                 world.getName(),
-                leftCanvasBlock.getX(),
-                leftCanvasBlock.getY(),
-                leftCanvasBlock.getZ(),
+                leg.getX(),
+                leg.getY(),
+                leg.getZ(),
                 facing,
                 player.getUniqueId()
         ));
         return true;
     }
 
-    private void applyIdleCanvas(ItemFrame canvasFrame, ItemFrame previewFrame) {
-        ItemStack blankCanvas = new ItemStack(Material.WHITE_WOOL);
-        ItemStack blankBoard = new ItemStack(Material.LIGHT_GRAY_WOOL);
-        if (canvasFrame != null && canvasFrame.isValid()) {
-            canvasFrame.setItem(blankCanvas, false);
-        }
-        if (previewFrame != null && previewFrame.isValid()) {
-            previewFrame.setItem(blankBoard, false);
-        }
-    }
-
-    private GlowItemFrame spawnFixedFrame(Location blockLoc, BlockFace facing) {
-        return blockLoc.getWorld().spawn(blockLoc, GlowItemFrame.class, frame -> {
-            frame.setFacingDirection(facing, true);
-            frame.setFixed(true);
-            frame.setVisible(false);
-            frame.setSilent(true);
-        });
-    }
-
     /**
-     * Resolves the Left (Drawing Canvas) ItemFrame for any clicked part of a standing easel.
+     * Finds a placed easel matching the clicked leg (y) or board (y+1) block.
      */
-    public ItemFrame resolveCanvasFrame(Entity clicked) {
-        if (clicked == null) return null;
-        String groupId = clicked.getPersistentDataContainer()
-                .get(plugin.getItemFactory().KEY_EASEL_GROUP, PersistentDataType.STRING);
-        if (groupId != null) {
-            try {
-                Entity found = Bukkit.getEntity(UUID.fromString(groupId));
-                if (found instanceof ItemFrame frame) return frame;
-            } catch (IllegalArgumentException ignored) {}
-        }
-        if (clicked instanceof ItemFrame frame && plugin.getDatabaseManager().isEasel(frame.getUniqueId())) {
-            return frame;
-        }
-        return null;
-    }
-
-    /**
-     * Finds the paired Right (Live Mannequin Preview) ItemFrame belonging to the same easel group.
-     */
-    public ItemFrame resolvePreviewFrame(ItemFrame canvasFrame) {
-        String groupId = canvasFrame.getUniqueId().toString();
-        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
-        for (Entity e : canvasFrame.getNearbyEntities(3.0, 3.0, 3.0)) {
-            if (e instanceof ItemFrame f && !f.getUniqueId().equals(canvasFrame.getUniqueId())) {
-                String g = f.getPersistentDataContainer().get(groupKey, PersistentDataType.STRING);
-                if (groupId.equals(g)) return f;
+    public DatabaseManager.PlacedEasel findEaselAtBlock(Block block) {
+        if (block == null) return null;
+        String w = block.getWorld().getName();
+        int bx = block.getX(), by = block.getY(), bz = block.getZ();
+        for (DatabaseManager.PlacedEasel e : plugin.getDatabaseManager().getAllEasels()) {
+            if (e.worldName().equals(w) && e.x() == bx && e.z() == bz && (e.y() == by || e.y() + 1 == by)) {
+                return e;
             }
         }
         return null;
     }
 
-    /**
-     * Removes all entities and backing blocks belonging to a standing easel and drops 1 Design Easel item.
-     */
-    public boolean removeStandingEasel(ItemFrame canvasFrame) {
-        if (getSessionByEasel(canvasFrame.getUniqueId()) != null) {
-            return false;
-        }
-        String groupId = canvasFrame.getUniqueId().toString();
-        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
-        BlockFace facing = canvasFrame.getFacing();
-        int rightX = facing.getModZ();
-        int rightZ = -facing.getModX();
+    public boolean removeStandingEasel(DatabaseManager.PlacedEasel easel) {
+        if (getSessionByEasel(easel.frameUuid()) != null) return false;
+        Location baseLoc = easel.toLocation();
+        if (baseLoc != null && baseLoc.getWorld() != null) {
+            Block leg = baseLoc.getBlock();
+            Block board = leg.getRelative(BlockFace.UP);
+            if (leg.getType() == Material.OAK_FENCE) leg.setType(Material.AIR, false);
+            if (board.getType() == Material.OAK_PLANKS) board.setType(Material.AIR, false);
 
-        // Remove the 4 real easel blocks behind the frames
-        Block leftBoard = canvasFrame.getLocation().getBlock().getRelative(facing.getOppositeFace());
-        Block rightBoard = leftBoard.getRelative(rightX, 0, rightZ);
-        Block leftLeg = leftBoard.getRelative(BlockFace.DOWN);
-        Block rightLeg = rightBoard.getRelative(BlockFace.DOWN);
-
-        if (leftBoard.getType() == Material.OAK_PLANKS) leftBoard.setType(Material.AIR, false);
-        if (rightBoard.getType() == Material.OAK_PLANKS) rightBoard.setType(Material.AIR, false);
-        if (leftLeg.getType() == Material.OAK_FENCE) leftLeg.setType(Material.AIR, false);
-        if (rightLeg.getType() == Material.OAK_FENCE) rightLeg.setType(Material.AIR, false);
-
-        Location dropLoc = canvasFrame.getLocation().clone();
-        for (Entity e : canvasFrame.getNearbyEntities(4.0, 4.0, 4.0)) {
-            String g = e.getPersistentDataContainer().get(groupKey, PersistentDataType.STRING);
-            if (groupId.equals(g)) {
-                if (e instanceof ItemFrame f) f.setItem(null, false);
-                e.remove();
+            String idStr = easel.frameUuid().toString();
+            var key = plugin.getItemFactory().KEY_EASEL_GROUP;
+            for (Entity ent : baseLoc.getWorld().getNearbyEntities(baseLoc, 3.0, 4.0, 3.0)) {
+                if (idStr.equals(ent.getPersistentDataContainer().get(key, PersistentDataType.STRING))) {
+                    ent.remove();
+                }
             }
+            baseLoc.getWorld().dropItemNaturally(baseLoc.clone().add(0.5, 0.5, 0.5), plugin.getItemFactory().createEaselItem());
         }
-        canvasFrame.setItem(null, false);
-        canvasFrame.remove();
-
-        plugin.getDatabaseManager().deleteEasel(canvasFrame.getUniqueId());
-        dropLoc.getWorld().dropItemNaturally(dropLoc, plugin.getItemFactory().createEaselItem());
+        plugin.getDatabaseManager().deleteEasel(easel.frameUuid());
         return true;
     }
 
-    public void setPendingEasel(Player player, ItemFrame frame) {
-        pendingEaselSelection.put(player.getUniqueId(), frame);
+    public void setPendingEasel(Player player, DatabaseManager.PlacedEasel easel) {
+        pendingEaselSelection.put(player.getUniqueId(), easel);
     }
 
-    public ItemFrame getPendingEasel(Player player) {
+    public DatabaseManager.PlacedEasel getPendingEasel(Player player) {
         return pendingEaselSelection.get(player.getUniqueId());
     }
 
@@ -255,17 +168,12 @@ public class StudioManager {
         pendingEaselSelection.remove(player.getUniqueId());
     }
 
-    public StudioSession getSession(UUID playerUuid) {
-        return activeSessions.get(playerUuid);
-    }
+    public StudioSession getSession(UUID playerUuid) { return activeSessions.get(playerUuid); }
+    public boolean isInStudio(UUID playerUuid) { return activeSessions.containsKey(playerUuid); }
 
-    public boolean isInStudio(UUID playerUuid) {
-        return activeSessions.containsKey(playerUuid);
-    }
-
-    public StudioSession getSessionByEasel(UUID frameUuid) {
+    public StudioSession getSessionByEasel(UUID easelId) {
         for (StudioSession s : activeSessions.values()) {
-            if (s.getEaselFrame().getUniqueId().equals(frameUuid)) return s;
+            if (s.getEaselId().equals(easelId)) return s;
         }
         return null;
     }
@@ -274,7 +182,6 @@ public class StudioManager {
         String id = "cs_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         String defaultBrand = plugin.getConfig().getString("branding.default-brand", "Independent");
         String defaultCollection = plugin.getConfig().getString("branding.default-collection", "Core Line");
-        int[] pixels = template.generatePixels();
         long now = System.currentTimeMillis();
 
         ClothingDesign design = new ClothingDesign(
@@ -293,7 +200,7 @@ public class StudioManager {
                 false,
                 0,
                 0,
-                pixels,
+                template.generatePixels(),
                 now,
                 now
         );
@@ -302,7 +209,7 @@ public class StudioManager {
         return design;
     }
 
-    public void startSession(Player player, ItemFrame easelFrame, ClothingDesign design) {
+    public void startSession(Player player, DatabaseManager.PlacedEasel easel, ClothingDesign design) {
         dismissModeratorPreview(player);
 
         if (design.isLocked()) {
@@ -314,42 +221,37 @@ public class StudioManager {
             player.sendMessage(Component.text("All studio slots are busy (" + maxConcurrent + " active). Try again shortly.", NamedTextColor.RED));
             return;
         }
-        if (isInStudio(player.getUniqueId())) {
-            endSession(player.getUniqueId(), true);
-        }
-        if (getSessionByEasel(easelFrame.getUniqueId()) != null) {
+        if (isInStudio(player.getUniqueId())) endSession(player.getUniqueId(), true);
+        if (getSessionByEasel(easel.frameUuid()) != null) {
             player.sendMessage(Component.text("Someone else is using this easel.", NamedTextColor.RED));
             return;
         }
+
+        Location easelBase = easel.toLocation();
+        if (easelBase == null || easelBase.getWorld() == null) return;
 
         // 1. Crash-safe inventory backup
         byte[] invBytes = ItemStack.serializeItemsAsBytes(player.getInventory().getContents());
         plugin.getDatabaseManager().saveInventorySnapshot(player.getUniqueId(), invBytes);
 
-        // 2. Mount pooled MapViews on Left (Drawing Canvas) and Right (Live Mannequin Preview)
-        MapView canvasMap = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
-        easelFrame.setItem(buildMapItem(canvasMap), false);
+        // 2. Spawn seamless TextDisplay canvas + 3D wooden mannequin
+        Location origin = easelBase.clone().add(0.5, 0.0, 0.5);
+        BlockFace facing = easel.facing();
+        DisplayStudioBoard board = new DisplayStudioBoard(plugin, player, origin, facing);
 
-        ItemFrame previewFrame = resolvePreviewFrame(easelFrame);
-        MapView previewMap = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
-        if (previewFrame != null && previewFrame.isValid()) {
-            previewFrame.setItem(buildMapItem(previewMap), false);
-        }
-
-        // 3. Seat player centered in front of the 2-panel easel so both Canvas and Preview are in view
+        // 3. Seat player squarely in front of the canvas & mannequin
         Location returnLoc = player.getLocation().clone();
-        BlockFace facing = easelFrame.getFacing();
         int rightX = facing.getModZ();
         int rightZ = -facing.getModX();
-        Location seatLoc = easelFrame.getLocation().clone().add(
-                facing.getModX() * 1.95 + rightX * 0.42,
-                -0.95,
-                facing.getModZ() * 1.95 + rightZ * 0.42
+        Location seatLoc = origin.clone().add(
+                facing.getModX() * 2.25 + rightX * 0.45,
+                0.15,
+                facing.getModZ() * 2.25 + rightZ * 0.45
         );
         seatLoc.setYaw(faceToYaw(facing.getOppositeFace()));
         seatLoc.setPitch(0f);
 
-        ArmorStand seat = easelFrame.getWorld().spawn(seatLoc, ArmorStand.class, stand -> {
+        ArmorStand seat = easelBase.getWorld().spawn(seatLoc, ArmorStand.class, stand -> {
             stand.setVisible(false);
             stand.setGravity(false);
             stand.setInvulnerable(true);
@@ -363,35 +265,21 @@ public class StudioManager {
         int maxUndo = plugin.getConfig().getInt("studio.max-undo-steps", 40);
         StudioSession session = new StudioSession(
                 player.getUniqueId(),
+                easel.frameUuid(),
                 design,
-                easelFrame,
-                previewFrame,
-                canvasMap,
-                previewMap,
+                board,
                 seat,
                 returnLoc,
                 maxUndo
         );
         activeSessions.put(player.getUniqueId(), session);
 
+        board.spawnFullStudio(design, session.getActiveRegion(), session.buildHeaderText());
+        board.updateHeader(session.buildHeaderText(), session.getActiveColorRgb());
         equipStudioHotbar(player);
-        session.refreshVisuals(true);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (activeSessions.get(player.getUniqueId()) == session) {
-                session.refreshVisuals(true);
-            }
-        }, 2L);
 
-        player.sendMessage(Component.text("Seated at Design Easel. ", NamedTextColor.GOLD)
-                .append(Component.text("Hold Right-Click to draw, Left-Click to pick color, Q to undo, Shift to stand up & save.", NamedTextColor.GRAY)));
-    }
-
-    private ItemStack buildMapItem(MapView view) {
-        ItemStack mapItem = new ItemStack(Material.FILLED_MAP);
-        MapMeta meta = (MapMeta) mapItem.getItemMeta();
-        meta.setMapView(view);
-        mapItem.setItemMeta(meta);
-        return mapItem;
+        player.sendMessage(Component.text("Studio ready. ", NamedTextColor.GOLD)
+                .append(Component.text("Hold Right-Click to paint, use the Compass (slot 7) to switch garment sides, Q to undo, Shift to stand up.", NamedTextColor.GRAY)));
     }
 
     private void equipStudioHotbar(Player player) {
@@ -400,35 +288,36 @@ public class StudioManager {
 
         player.getInventory().setItem(0, f.createStudioTool(
                 Material.FEATHER, "brush_1", "1px Brush", NamedTextColor.AQUA,
-                "Hold Right-click on canvas to paint smooth strokes.",
-                "Left-click canvas to eyedropper."));
+                "Hold Right-click on canvas to paint.",
+                "Left-click canvas to pick color."));
         player.getInventory().setItem(1, f.createStudioTool(
                 Material.BRUSH, "brush_2", "2px Brush", NamedTextColor.AQUA,
                 "Hold Right-click to paint 2x2 strokes."));
         player.getInventory().setItem(2, f.createStudioTool(
                 Material.WATER_BUCKET, "fill", "Fill Bucket", NamedTextColor.BLUE,
-                "Right-click a UV panel to flood-fill."));
+                "Right-click to flood-fill connected pixels."));
         player.getInventory().setItem(3, f.createStudioTool(
                 Material.BLAZE_ROD, "shapes", "Shape Tool (Line / Box)", NamedTextColor.GOLD,
-                "Left-click air to cycle Line, Outline Box, Filled Box.",
-                "Right-click two points in a panel to draw."));
+                "Left-click air: cycle Line, Outline Box, Filled Box.",
+                "Right-click two pixels on the canvas to draw."));
         player.getInventory().setItem(4, f.createStudioTool(
                 Material.SPONGE, "eraser", "Eraser", NamedTextColor.RED,
-                "Hold Right-click to erase pixels."));
+                "Hold Right-click to erase to transparent."));
         player.getInventory().setItem(5, f.createStudioTool(
                 Material.RED_DYE, "palette", "Color Palette", NamedTextColor.LIGHT_PURPLE,
                 "Right-click: swatches, saved colors, or #HEX."));
         player.getInventory().setItem(6, f.createStudioTool(
-                Material.AMETHYST_SHARD, "mirror", "Toggle Symmetry", NamedTextColor.YELLOW,
-                "Right-click: toggle horizontal mirror symmetry."));
+                Material.COMPASS, "switch_side", "Switch Side / Rotate 3D", NamedTextColor.YELLOW,
+                "Right-click: next garment panel (Front, Back, Sleeves...).",
+                "Left-click: rotate 3D mannequin 45 degrees."));
         player.getInventory().setItem(7, f.createStudioTool(
-                Material.SPYGLASS, "web_preview", "Web Preview & Redo", NamedTextColor.GREEN,
-                "Right-click: open Web 3D Preview link.",
+                Material.AMETHYST_SHARD, "mirror_redo", "Symmetry / Redo", NamedTextColor.GREEN,
+                "Right-click: toggle horizontal mirror symmetry.",
                 "Left-click: redo last undone stroke (Q = undo)."));
         player.getInventory().setItem(8, f.createStudioTool(
                 Material.EMERALD, "publish_exit", "Submit / Save & Exit", NamedTextColor.GREEN,
                 "Right-click: open Submit / Publish menu.",
-                "Left-click (or Shift): save draft and stand up."));
+                "Left-click (or Shift): save draft and exit."));
 
         player.getInventory().setHeldItemSlot(0);
     }
@@ -440,11 +329,6 @@ public class StudioManager {
                 session.getDesign().setPrimaryColorRgb(session.getDesign().computeDominantRgb());
                 plugin.getDatabaseManager().saveDesign(session.getDesign());
             }
-            if (session.getEaselFrame().isValid()) {
-                applyIdleCanvas(session.getEaselFrame(), session.getPreviewFrame());
-            }
-            plugin.getDatabaseManager().releaseEaselMap(session.getCanvasMapView());
-            plugin.getDatabaseManager().releaseEaselMap(session.getPreviewMapView());
             session.cleanup();
 
             Player p = Bukkit.getPlayer(playerUuid);
@@ -459,35 +343,20 @@ public class StudioManager {
         }
     }
 
-    // ---- Seamless Held-Map Moderator Inspection ----
+    // ---- Seamless 3D Wooden Mannequin Moderator Inspection ----
 
     public void showModeratorPreview(Player moderator, ClothingDesign design) {
         dismissModeratorPreview(moderator);
-
-        int slot = moderator.getInventory().getHeldItemSlot();
-        ItemStack previous = moderator.getInventory().getItem(slot);
-
-        MapView view = plugin.getDatabaseManager().acquireEaselMap(moderator.getWorld());
-        view.getRenderers().forEach(view::removeRenderer);
-        MannequinMapRenderer renderer = new MannequinMapRenderer(moderator.getUniqueId(), design);
-        view.addRenderer(renderer);
-
-        ItemStack mapItem = buildMapItem(view);
-        MapMeta meta = (MapMeta) mapItem.getItemMeta();
-        meta.displayName(Component.text("Inspect: " + design.getName(), NamedTextColor.AQUA)
-                .decoration(TextDecoration.ITALIC, false));
-        mapItem.setItemMeta(meta);
-
-        moderator.getInventory().setItem(slot, mapItem);
-        moderatorPreviews.put(moderator.getUniqueId(), new ModeratorMapPreview(previous, slot, view));
-        MapPacketSender.sendFrame(moderator, view, renderer.renderBuffer());
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (moderatorPreviews.containsKey(moderator.getUniqueId())) {
-                MapPacketSender.sendFrame(moderator, view, renderer.renderBuffer());
-            }
-        }, 2L);
+        BlockFace face = moderator.getFacing().getOppositeFace();
+        if (face != BlockFace.NORTH && face != BlockFace.SOUTH && face != BlockFace.EAST && face != BlockFace.WEST) {
+            face = BlockFace.SOUTH;
+        }
+        Location inFront = moderator.getLocation().getBlock().getRelative(moderator.getFacing(), 2).getLocation().add(0.5, 0.0, 0.5);
+        DisplayStudioBoard preview = new DisplayStudioBoard(plugin, moderator, inFront.clone().add(-face.getModZ() * 1.45, 0, face.getModX() * 1.45), face);
+        preview.spawnMannequinOnly(design);
+        moderatorPreviews.put(moderator.getUniqueId(), preview);
         moderator.sendMessage(Component.text("Inspecting '" + design.getName() + "' by " + design.getDesignerName()
-                + ". Press Q or right-click to return to Moderation Queue.", NamedTextColor.AQUA));
+                + ". Press Shift to return to Moderation Queue.", NamedTextColor.AQUA));
     }
 
     public boolean isModeratorPreviewing(UUID uuid) {
@@ -495,18 +364,10 @@ public class StudioManager {
     }
 
     public boolean dismissModeratorPreview(Player moderator) {
-        ModeratorMapPreview prev = moderatorPreviews.remove(moderator.getUniqueId());
+        DisplayStudioBoard prev = moderatorPreviews.remove(moderator.getUniqueId());
         if (prev == null) return false;
-        moderator.getInventory().setItem(prev.slot(), prev.previousMainHand());
-        plugin.getDatabaseManager().releaseEaselMap(prev.mapView());
+        prev.destroyAll();
         return true;
-    }
-
-    public void dismissModeratorPreviewOffline(UUID uuid) {
-        ModeratorMapPreview prev = moderatorPreviews.remove(uuid);
-        if (prev != null) {
-            plugin.getDatabaseManager().releaseEaselMap(prev.mapView());
-        }
     }
 
     public void restoreInventoryIfPresent(Player player) {
@@ -514,8 +375,7 @@ public class StudioManager {
         byte[] data = db.loadInventorySnapshot(player.getUniqueId());
         if (data != null) {
             try {
-                ItemStack[] contents = ItemStack.deserializeItemsFromBytes(data);
-                player.getInventory().setContents(contents);
+                player.getInventory().setContents(ItemStack.deserializeItemsFromBytes(data));
             } catch (Exception e) {
                 plugin.getLogger().severe("Failed to restore inventory snapshot for " + player.getName() + ": " + e.getMessage());
             } finally {
@@ -528,11 +388,10 @@ public class StudioManager {
         for (UUID uuid : activeSessions.keySet().toArray(new UUID[0])) {
             endSession(uuid, true);
         }
-        for (UUID uuid : moderatorPreviews.keySet().toArray(new UUID[0])) {
-            Player p = Bukkit.getPlayer(uuid);
-            if (p != null && p.isOnline()) dismissModeratorPreview(p);
-            else dismissModeratorPreviewOffline(uuid);
+        for (DisplayStudioBoard prev : moderatorPreviews.values()) {
+            prev.destroyAll();
         }
+        moderatorPreviews.clear();
     }
 
     private static float faceToYaw(BlockFace face) {

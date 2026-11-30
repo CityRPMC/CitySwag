@@ -860,6 +860,10 @@ public class DatabaseManager {
         return easelCache.get(frameUuid);
     }
 
+    public Collection<PlacedEasel> getAllEasels() {
+        return Collections.unmodifiableCollection(easelCache.values());
+    }
+
     public void close() {
         dbExecutor.shutdown();
         try {

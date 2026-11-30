@@ -468,10 +468,10 @@ public class MenuManager implements Listener {
             return;
         }
 
-        ItemFrame easel = plugin.getStudioManager().getPendingEasel(player);
-        if (easel == null || !easel.isValid()) {
+        var easel = plugin.getStudioManager().getPendingEasel(player);
+        if (easel == null) {
             player.closeInventory();
-            player.sendMessage(Component.text("Easel is no longer valid.", NamedTextColor.RED));
+            player.sendMessage(Component.text("Easel is no longer available.", NamedTextColor.RED));
             return;
         }
 
@@ -544,8 +544,8 @@ public class MenuManager implements Listener {
         }
         switch (slot) {
             case 10 -> {
-                ItemFrame easel = plugin.getStudioManager().getPendingEasel(player);
-                if (easel == null || !easel.isValid()) {
+                var easel = plugin.getStudioManager().getPendingEasel(player);
+                if (easel == null) {
                     player.closeInventory();
                     player.sendMessage(Component.text("Right-click a placed Design Easel first, then pick Resume Saved Draft.", NamedTextColor.YELLOW));
                     return;
