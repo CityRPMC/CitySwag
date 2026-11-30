@@ -141,8 +141,13 @@ class CitySwagCoreTest {
                     pixels,
                     1000L, 1000L
             );
-            assertTrue(design.computeUvCoverage() >= 0.40,
+            assertTrue(design.computeUvCoverage() >= 0.25,
                     "Preset " + template.name() + " has unexpectedly low UV coverage: " + design.computeUvCoverage());
+            if (template.getSlot() == GarmentSlot.HELMET) {
+                // Ensure hat presets keep the player's face (rows 3-7 -> uvY 11..15) transparent
+                assertEquals(0, design.getPixel(11, 11), "Hat preset " + template.name() + " should not cover eyes");
+                assertEquals(0, design.getPixel(11, 14), "Hat preset " + template.name() + " should not cover mouth");
+            }
             Map<Material, Integer> dyes = DyeRecipeCalculator.calculate(pixels, 8, 0.05);
             assertEquals(8, dyes.values().stream().mapToInt(Integer::intValue).sum(),
                     "Preset " + template.name() + " must apportion to exactly 8 dyes");

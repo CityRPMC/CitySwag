@@ -277,6 +277,7 @@ public class StudioManager {
         java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> fullOutfit = findMatchingCollectionOutfit(design);
         board.spawnFullStudio(design, fullOutfit, session.getActiveRegion(), session.buildHeaderText());
         board.updateHeader(session.buildHeaderText(), session.getActiveColorRgb());
+        setIdleLabelVisible(player, easel, false);
         equipStudioHotbar(player);
 
         player.sendMessage(Component.text("Studio ready. ", NamedTextColor.GOLD)
@@ -353,14 +354,31 @@ public class StudioManager {
             session.cleanup();
 
             Player p = Bukkit.getPlayer(playerUuid);
-            if (p != null && p.isOnline() && session.getReturnLocation() != null) {
-                p.teleport(session.getReturnLocation());
+            if (p != null && p.isOnline()) {
+                DatabaseManager.PlacedEasel easel = plugin.getDatabaseManager().getEasel(session.getEaselId());
+                if (easel != null) setIdleLabelVisible(p, easel, true);
+                if (session.getReturnLocation() != null) {
+                    p.teleport(session.getReturnLocation());
+                }
             }
         }
 
         Player player = Bukkit.getPlayer(playerUuid);
         if (player != null && player.isOnline()) {
             restoreInventoryIfPresent(player);
+        }
+    }
+
+    private void setIdleLabelVisible(Player player, DatabaseManager.PlacedEasel easel, boolean visible) {
+        Location baseLoc = easel.toLocation();
+        if (baseLoc == null || baseLoc.getWorld() == null) return;
+        String idStr = easel.frameUuid().toString();
+        var key = plugin.getItemFactory().KEY_EASEL_GROUP;
+        for (Entity ent : baseLoc.getWorld().getNearbyEntities(baseLoc, 3.0, 4.0, 3.0)) {
+            if (ent instanceof TextDisplay && idStr.equals(ent.getPersistentDataContainer().get(key, PersistentDataType.STRING))) {
+                if (visible) player.showEntity(plugin, ent);
+                else player.hideEntity(plugin, ent);
+            }
         }
     }
 

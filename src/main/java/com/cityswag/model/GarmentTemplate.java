@@ -64,27 +64,27 @@ public enum GarmentTemplate {
             case BEANIE -> {
                 int main = 0xFF3A4A5E;
                 int cuff = 0xFF283444;
-                fillRect(px, 8, 0, 8, 8, main);
-                fillRect(px, 0, 8, 32, 4, main);
-                fillRect(px, 0, 12, 32, 2, cuff);
+                fillRect(px, 8, 0, 8, 8, main);    // top of head
+                fillRect(px, 0, 8, 32, 2, main);   // upper crown (rows 0-1)
+                fillRect(px, 0, 10, 32, 1, cuff);  // ribbed cuff above eyes (row 2; rows 3-7 face stays open)
             }
             case CAP -> {
                 int crown = 0xFF23262E;
                 int visor = 0xFF15171D;
                 int accent = 0xFFEF4444;
                 fillRect(px, 8, 0, 8, 8, crown);
-                fillRect(px, 0, 8, 32, 4, crown);
-                fillRect(px, 8, 12, 8, 2, visor);
-                fillRect(px, 11, 9, 2, 2, accent);
+                fillRect(px, 0, 8, 32, 2, crown);  // rows 0-1
+                fillRect(px, 8, 10, 8, 1, visor);  // front brim above eyes (row 2)
+                fillRect(px, 11, 8, 2, 2, accent); // small front emblem
             }
             case BUCKET_HAT -> {
                 int canvas = 0xFFD6C29F;
                 int band = 0xFF4D5D3B;
                 int brim = 0xFFC2AE8B;
                 fillRect(px, 8, 0, 8, 8, canvas);
-                fillRect(px, 0, 8, 32, 3, canvas);
-                fillRect(px, 0, 11, 32, 1, band);
-                fillRect(px, 0, 12, 32, 2, brim);
+                fillRect(px, 0, 8, 32, 1, canvas); // row 0
+                fillRect(px, 0, 9, 32, 1, band);   // row 1 band
+                fillRect(px, 0, 10, 32, 1, brim);  // row 2 brim above eyes
             }
             case TSHIRT -> {
                 int base = 0xFFF2F2F2;

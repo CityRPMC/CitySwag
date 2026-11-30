@@ -31,7 +31,7 @@ import java.util.*;
  *    (only ~32-40 entities total instead of 500+, preventing rotation packet floods/kicks).
  */
 public class DisplayStudioBoard {
-    private static final float SPACE_BASE_W = 0.15f;
+    private static final float SPACE_BASE_W = 0.125f;
     private static final float SPACE_BASE_H = 0.25f;
 
     // Default font '█' advances 8 font-px wide (0.20 blocks) x 9 font-px tall (0.225 blocks) at scale 1.0.
@@ -67,7 +67,7 @@ public class DisplayStudioBoard {
     // Right 3D Mannequin (low-packet face panels)
     private final Location mannequinBase;
     private float mannequinRotDeg = 0f;
-    private boolean leatherUnderlayEnabled = true;
+    private boolean leatherUnderlayEnabled = false;
     private final Map<GarmentSlot, ClothingDesign> outfitBySlot = new EnumMap<>(GarmentSlot.class);
     private final List<LimbBinding> mannequinLimbs = new ArrayList<>();
     private final List<FacePanel> mannequinFaces = new ArrayList<>();
