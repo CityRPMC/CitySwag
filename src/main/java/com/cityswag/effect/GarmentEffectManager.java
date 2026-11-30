@@ -319,6 +319,7 @@ public class GarmentEffectManager implements Listener {
         double hitsPerPoint = Math.max(1.0, plugin.getConfig().getDouble("condition.hits-per-point", 4.0));
         double[] acc = hitAccumulators.computeIfAbsent(player.getUniqueId(), k -> new double[4]);
         ItemStack[] armor = player.getInventory().getArmorContents();
+        boolean anyConditionChanged = false;
         boolean crossedThreshold = false;
         int wornT = plugin.getConfig().getInt("condition.worn-threshold", 50);
         int tatT = plugin.getConfig().getInt("condition.tattered-threshold", 15);
@@ -335,13 +336,16 @@ public class GarmentEffectManager implements Listener {
                     int oldC = meta.condition();
                     int newC = Math.max(0, oldC - drop);
                     plugin.getItemFactory().updateGarmentCondition(piece, newC);
+                    anyConditionChanged = true;
                     if ((oldC >= wornT && newC < wornT) || (oldC >= tatT && newC < tatT)) {
                         crossedThreshold = true;
                     }
                 }
             }
         }
-        player.getInventory().setArmorContents(armor);
+        if (anyConditionChanged) {
+            player.getInventory().setArmorContents(armor);
+        }
         if (crossedThreshold) {
             refreshPlayerFit(player);
         }

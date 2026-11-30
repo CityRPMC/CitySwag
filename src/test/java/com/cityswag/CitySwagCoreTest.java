@@ -119,4 +119,33 @@ class CitySwagCoreTest {
         assertEquals(new FactoryMachine.BlockKey("world", 10, 64, 19), east.inputBarrelKey());
         assertEquals(new FactoryMachine.BlockKey("world", 10, 64, 21), east.outputBarrelKey());
     }
+
+    @Test
+    void allPresetTemplatesArePaintedAndApportionToEightDyes() {
+        assertTrue(GarmentTemplate.values().length >= 12);
+        for (GarmentTemplate template : GarmentTemplate.values()) {
+            assertFalse(template.name().startsWith("BLANK_"), "Blank template should not exist: " + template.name());
+            int[] pixels = template.generatePixels();
+            ClothingDesign design = new ClothingDesign(
+                    "cs_" + template.name().toLowerCase(),
+                    template.getDisplayName(),
+                    "TestBrand",
+                    "Core",
+                    UUID.randomUUID(),
+                    "Tester",
+                    template.getSlot(),
+                    0xFFFFFF,
+                    0, 0, 0,
+                    DesignStatus.DRAFT,
+                    false, 0, 0,
+                    pixels,
+                    1000L, 1000L
+            );
+            assertTrue(design.computeUvCoverage() >= 0.40,
+                    "Preset " + template.name() + " has unexpectedly low UV coverage: " + design.computeUvCoverage());
+            Map<Material, Integer> dyes = DyeRecipeCalculator.calculate(pixels, 8, 0.05);
+            assertEquals(8, dyes.values().stream().mapToInt(Integer::intValue).sum(),
+                    "Preset " + template.name() + " must apportion to exactly 8 dyes");
+        }
+    }
 }

@@ -22,6 +22,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -534,6 +536,25 @@ public class FactoryManager implements Listener {
                 return;
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFactoryEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(this::isProtectedFactoryBlock);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFactoryBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(this::isProtectedFactoryBlock);
+    }
+
+    private boolean isProtectedFactoryBlock(Block block) {
+        FactoryMachine.BlockKey key = FactoryMachine.BlockKey.of(block.getLocation());
+        if (getFactory(key) != null) return true;
+        for (FactoryMachine m : plugin.getDatabaseManager().getAllFactories()) {
+            if (m.inputBarrelKey().equals(key) || m.outputBarrelKey().equals(key)) return true;
+        }
+        return false;
     }
 
     private static ItemStack btn(Material mat, String title, NamedTextColor color, String... loreLines) {

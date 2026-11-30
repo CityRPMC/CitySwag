@@ -6,26 +6,30 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Curated starter garment silhouettes that designers can load onto their canvas
- * before customizing pixel-by-pixel.
+ * Curated starter garment presets across all 4 wearable slots.
+ * Every preset paints Front, Back, Sides, and Sleeves/Legs cleanly so the
+ * 3D mannequin looks complete from every angle right away.
  */
 public enum GarmentTemplate {
-    BLANK_HELMET("Blank Headwear", GarmentSlot.HELMET, Material.PAPER, "Start with a completely empty headwear canvas."),
-    BEANIE("Knit Beanie", GarmentSlot.HELMET, Material.WHITE_WOOL, "Cozy cuffed beanie silhouette."),
-    CAP("Streetwear Cap", GarmentSlot.HELMET, Material.LEATHER_HELMET, "Classic baseball cap base."),
+    // Headwear
+    BEANIE("Knit Beanie", GarmentSlot.HELMET, Material.BLUE_WOOL, "Cuffed knit beanie with ribbed trim."),
+    CAP("Streetwear Cap", GarmentSlot.HELMET, Material.LEATHER_HELMET, "Structured cap with contrast front brim."),
+    BUCKET_HAT("Bucket Hat", GarmentSlot.HELMET, Material.YELLOW_WOOL, "Relaxed bucket hat with stitched band."),
 
-    BLANK_TOP("Blank Top", GarmentSlot.CHESTPLATE, Material.PAPER, "Start with a completely empty top canvas."),
-    TSHIRT("T-Shirt", GarmentSlot.CHESTPLATE, Material.WHITE_CARPET, "Short-sleeve crewneck tee."),
-    HOODIE("Pullover Hoodie", GarmentSlot.CHESTPLATE, Material.LEATHER_CHESTPLATE, "Full-sleeve hoodie with front pocket and cuffs."),
-    VARSITY_JACKET("Varsity Jacket", GarmentSlot.CHESTPLATE, Material.RED_WOOL, "Contrast-sleeve varsity jacket with collar trim."),
+    // Tops
+    TSHIRT("Crewneck T-Shirt", GarmentSlot.CHESTPLATE, Material.WHITE_WOOL, "Classic short-sleeve crewneck tee."),
+    HOODIE("Pullover Hoodie", GarmentSlot.CHESTPLATE, Material.LEATHER_CHESTPLATE, "Full-sleeve hoodie with front pocket, drawstrings, and ribbed cuffs."),
+    VARSITY_JACKET("Varsity Jacket", GarmentSlot.CHESTPLATE, Material.RED_WOOL, "Contrast-sleeve varsity jacket with snap placket and striped hem."),
+    DRESS_SHIRT("Button-Up Shirt", GarmentSlot.CHESTPLATE, Material.LIGHT_BLUE_WOOL, "Tailored collared shirt with front button line."),
 
-    BLANK_BOTTOMS("Blank Bottoms", GarmentSlot.LEGGINGS, Material.PAPER, "Start with a completely empty bottoms canvas."),
-    JEANS("Denim Jeans", GarmentSlot.LEGGINGS, Material.LEATHER_LEGGINGS, "Full-length jeans with waistband and subtle shading."),
-    SHORTS("Street Shorts", GarmentSlot.LEGGINGS, Material.LIGHT_BLUE_WOOL, "Knee-length athletic/streetwear shorts."),
+    // Bottoms
+    JEANS("Denim Jeans", GarmentSlot.LEGGINGS, Material.LEATHER_LEGGINGS, "Full-length denim jeans with belt waistband and side seams."),
+    CARGO_PANTS("Cargo Pants", GarmentSlot.LEGGINGS, Material.GREEN_WOOL, "Utility cargo pants with side thigh pockets."),
+    SHORTS("Street Shorts", GarmentSlot.LEGGINGS, Material.GRAY_WOOL, "Knee-length athletic shorts with side stripe."),
 
-    BLANK_FOOTWEAR("Blank Footwear", GarmentSlot.BOOTS, Material.PAPER, "Start with a completely empty footwear canvas."),
-    SNEAKERS("High-Top Sneakers", GarmentSlot.BOOTS, Material.LEATHER_BOOTS, "Sneakers with white sole and laces."),
-    BOOTS("Combat Boots", GarmentSlot.BOOTS, Material.BLACK_WOOL, "Sturdy ankle-high boots.");
+    // Footwear
+    SNEAKERS("High-Top Sneakers", GarmentSlot.BOOTS, Material.LEATHER_BOOTS, "High-top sneakers with white midsole and front laces."),
+    BOOTS("Combat Boots", GarmentSlot.BOOTS, Material.BLACK_WOOL, "Sturdy ankle-high boots with heavy tread sole.");
 
     public static final int TEX_WIDTH = 64;
     public static final int TEX_HEIGHT = 32;
@@ -42,60 +46,55 @@ public enum GarmentTemplate {
         this.description = description;
     }
 
-    public String getDisplayName() {
-        return displayName;
-    }
-
-    public GarmentSlot getSlot() {
-        return slot;
-    }
-
-    public Material getIcon() {
-        return icon;
-    }
-
-    public String getDescription() {
-        return description;
-    }
+    public String getDisplayName() { return displayName; }
+    public GarmentSlot getSlot() { return slot; }
+    public Material getIcon() { return icon; }
+    public String getDescription() { return description; }
 
     public static List<GarmentTemplate> forSlot(GarmentSlot slot) {
         return Arrays.stream(values()).filter(t -> t.slot == slot).toList();
     }
 
     /**
-     * Generates a 64x32 ARGB pixel buffer pre-painted with this template's silhouette.
+     * Generates a 64x32 ARGB pixel buffer pre-painted with this preset's silhouette.
      */
     public int[] generatePixels() {
         int[] px = new int[TEX_WIDTH * TEX_HEIGHT];
         switch (this) {
-            case BLANK_HELMET, BLANK_TOP, BLANK_BOTTOMS, BLANK_FOOTWEAR -> {
-                // Transparent canvas
-            }
             case BEANIE -> {
                 int main = 0xFF3A4A5E;
-                int cuff = 0xFF2B3848;
-                fillRect(px, 8, 0, 8, 8, main);   // top
-                fillRect(px, 0, 8, 32, 4, main);  // upper band around head
-                fillRect(px, 0, 12, 32, 2, cuff); // ribbed cuff
+                int cuff = 0xFF283444;
+                fillRect(px, 8, 0, 8, 8, main);
+                fillRect(px, 0, 8, 32, 4, main);
+                fillRect(px, 0, 12, 32, 2, cuff);
             }
             case CAP -> {
-                int crown = 0xFF222222;
-                int visor = 0xFF151515;
+                int crown = 0xFF23262E;
+                int visor = 0xFF15171D;
+                int accent = 0xFFEF4444;
                 fillRect(px, 8, 0, 8, 8, crown);
                 fillRect(px, 0, 8, 32, 4, crown);
-                fillRect(px, 8, 12, 8, 2, visor); // front visor accent
+                fillRect(px, 8, 12, 8, 2, visor);
+                fillRect(px, 11, 9, 2, 2, accent);
+            }
+            case BUCKET_HAT -> {
+                int canvas = 0xFFD6C29F;
+                int band = 0xFF4D5D3B;
+                int brim = 0xFFC2AE8B;
+                fillRect(px, 8, 0, 8, 8, canvas);
+                fillRect(px, 0, 8, 32, 3, canvas);
+                fillRect(px, 0, 11, 32, 1, band);
+                fillRect(px, 0, 12, 32, 2, brim);
             }
             case TSHIRT -> {
                 int base = 0xFFF2F2F2;
-                int collar = 0xFFD9D9D9;
-                fillRect(px, 16, 20, 24, 12, base); // full torso wrap
-                fillRect(px, 20, 16, 8, 4, base);   // shoulders
-                // Crewneck cutout + rib
+                int collar = 0xFFD4D7DD;
+                fillRect(px, 16, 20, 24, 12, base);
+                fillRect(px, 20, 16, 8, 4, base);
                 fillRect(px, 22, 20, 4, 1, 0x00000000);
                 fillRect(px, 21, 20, 1, 2, collar);
                 fillRect(px, 26, 20, 1, 2, collar);
                 fillRect(px, 22, 21, 4, 1, collar);
-                // Short sleeves (upper 5px of arm)
                 fillRect(px, 40, 20, 16, 5, base);
                 fillRect(px, 44, 16, 4, 4, base);
             }
@@ -106,14 +105,10 @@ public enum GarmentTemplate {
                 int string = 0xFFE5E9F0;
                 fillRect(px, 16, 20, 24, 12, body);
                 fillRect(px, 20, 16, 8, 4, body);
-                // Front kangaroo pocket
                 fillRect(px, 21, 27, 6, 3, accent);
-                // Bottom hem
                 fillRect(px, 16, 30, 24, 2, cuff);
-                // Drawstrings
                 fillRect(px, 22, 21, 1, 4, string);
                 fillRect(px, 25, 21, 1, 4, string);
-                // Full sleeves + ribbed cuffs
                 fillRect(px, 40, 20, 16, 10, body);
                 fillRect(px, 40, 30, 16, 2, cuff);
                 fillRect(px, 44, 16, 4, 4, body);
@@ -124,27 +119,51 @@ public enum GarmentTemplate {
                 int trim = 0xFF1F1F1F;
                 fillRect(px, 16, 20, 24, 12, crimson);
                 fillRect(px, 20, 16, 8, 4, crimson);
-                // Center button placket
                 fillRect(px, 23, 20, 2, 12, cream);
-                // Striped hem
                 fillRect(px, 16, 30, 24, 2, trim);
                 fillRect(px, 16, 30, 24, 1, cream);
-                // Cream sleeves with trim cuffs
                 fillRect(px, 40, 20, 16, 10, cream);
                 fillRect(px, 40, 30, 16, 2, trim);
                 fillRect(px, 44, 16, 4, 4, cream);
+            }
+            case DRESS_SHIRT -> {
+                int cloth = 0xFFCBDFF2;
+                int collar = 0xFFE8F1FA;
+                int button = 0xFF334155;
+                fillRect(px, 16, 20, 24, 12, cloth);
+                fillRect(px, 20, 16, 8, 4, cloth);
+                fillRect(px, 21, 20, 6, 2, collar);
+                fillRect(px, 23, 22, 2, 10, collar);
+                fillRect(px, 24, 23, 1, 1, button);
+                fillRect(px, 24, 26, 1, 1, button);
+                fillRect(px, 24, 29, 1, 1, button);
+                fillRect(px, 40, 20, 16, 11, cloth);
+                fillRect(px, 40, 30, 16, 2, collar);
+                fillRect(px, 44, 16, 4, 4, cloth);
             }
             case JEANS -> {
                 int denim = 0xFF3B5998;
                 int seam = 0xFF2F477A;
                 int belt = 0xFF3E2723;
+                int buckle = 0xFFD4AF37;
                 fillRect(px, 16, 27, 24, 5, denim);
                 fillRect(px, 16, 27, 24, 1, belt);
+                fillRect(px, 23, 27, 2, 1, buckle);
                 fillRect(px, 0, 20, 16, 12, denim);
                 fillRect(px, 4, 16, 4, 4, denim);
-                // Side seam highlight
                 fillRect(px, 1, 20, 1, 12, seam);
                 fillRect(px, 0, 31, 16, 1, seam);
+            }
+            case CARGO_PANTS -> {
+                int olive = 0xFF4D5D3B;
+                int pocket = 0xFF3D4A2E;
+                int belt = 0xFF22252A;
+                fillRect(px, 16, 27, 24, 5, olive);
+                fillRect(px, 16, 27, 24, 1, belt);
+                fillRect(px, 0, 20, 16, 12, olive);
+                fillRect(px, 4, 16, 4, 4, olive);
+                fillRect(px, 0, 24, 3, 4, pocket); // outer thigh cargo pocket
+                fillRect(px, 0, 30, 16, 2, pocket);
             }
             case SHORTS -> {
                 int cloth = 0xFF4C566A;
@@ -152,7 +171,7 @@ public enum GarmentTemplate {
                 fillRect(px, 16, 27, 24, 5, cloth);
                 fillRect(px, 0, 20, 16, 6, cloth);
                 fillRect(px, 4, 16, 4, 4, cloth);
-                fillRect(px, 1, 20, 1, 6, stripe); // athletic side stripe
+                fillRect(px, 1, 20, 1, 6, stripe);
             }
             case SNEAKERS -> {
                 int upper = 0xFFD9383A;
@@ -161,14 +180,15 @@ public enum GarmentTemplate {
                 fillRect(px, 0, 26, 16, 4, upper);
                 fillRect(px, 0, 30, 16, 2, sole);
                 fillRect(px, 8, 16, 4, 4, sole);
-                // Laces on front
                 fillRect(px, 5, 26, 2, 1, laces);
                 fillRect(px, 5, 28, 2, 1, laces);
             }
             case BOOTS -> {
                 int leather = 0xFF2B2118;
                 int sole = 0xFF141414;
+                int trim = 0xFF4A3728;
                 fillRect(px, 0, 25, 16, 5, leather);
+                fillRect(px, 0, 25, 16, 1, trim);
                 fillRect(px, 0, 30, 16, 2, sole);
                 fillRect(px, 8, 16, 4, 4, sole);
             }

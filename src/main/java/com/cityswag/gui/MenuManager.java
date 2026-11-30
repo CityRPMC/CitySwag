@@ -724,6 +724,10 @@ public class MenuManager implements Listener {
         }
     }
 
+    public void clearPrompt(UUID playerUuid) {
+        activePrompts.remove(playerUuid);
+    }
+
     private void promptChat(Player player, PromptKind kind, String designId, String message) {
         player.closeInventory();
         activePrompts.put(player.getUniqueId(), new ChatPrompt(kind, designId));

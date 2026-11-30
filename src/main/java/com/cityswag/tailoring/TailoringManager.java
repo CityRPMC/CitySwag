@@ -87,6 +87,7 @@ public class TailoringManager implements Listener {
         // Stage 1: 3 valves (1..5)
         final int[] targetValves = new int[3];
         final int[] currentValves = new int[]{3, 3, 3};
+        int valveSecondsLeft = 18;
         int stage1Score = -1;
 
         // Stage 2: Seam needle (0..8, center = 4 -> slot 13)
@@ -395,19 +396,19 @@ public class TailoringManager implements Listener {
         TailorHolder holder = new TailorHolder(Screen.VALVE_GAME, session.design.getId(), 0);
         Inventory inv = Bukkit.createInventory(holder, 27, Component.text("Stage 1/2: Dye & Tension Valves", NamedTextColor.DARK_GRAY));
         holder.inventory = inv;
-        renderValveBoard(inv, session, 18);
+        session.valveSecondsLeft = 18;
+        renderValveBoard(inv, session, session.valveSecondsLeft);
 
         session.transitioningStage = true;
         player.openInventory(inv);
         session.transitioningStage = false;
 
-        final int[] secondsLeft = {18};
         session.task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            secondsLeft[0]--;
-            if (secondsLeft[0] <= 0) {
+            session.valveSecondsLeft--;
+            if (session.valveSecondsLeft <= 0) {
                 finishValveStage(player, session, false);
             } else {
-                renderValveBoard(inv, session, secondsLeft[0]);
+                renderValveBoard(inv, session, session.valveSecondsLeft);
             }
         }, 20L, 20L);
     }
@@ -752,13 +753,13 @@ public class TailoringManager implements Listener {
             if (slot == cols[v]) {
                 s.currentValves[v] = Math.min(5, s.currentValves[v] + 1);
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.3f);
-                renderValveBoard(player.getOpenInventory().getTopInventory(), s, 10);
+                renderValveBoard(player.getOpenInventory().getTopInventory(), s, s.valveSecondsLeft);
                 return;
             }
             if (slot == cols[v] + 18) {
                 s.currentValves[v] = Math.max(1, s.currentValves[v] - 1);
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 0.9f);
-                renderValveBoard(player.getOpenInventory().getTopInventory(), s, 10);
+                renderValveBoard(player.getOpenInventory().getTopInventory(), s, s.valveSecondsLeft);
                 return;
             }
         }

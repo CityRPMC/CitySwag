@@ -15,20 +15,26 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles standing Design Easel placement/pickup, seated TextDisplay painting,
  * panel switching, Shift-to-dismount, Q-key quick undo, and moderator preview dismissal.
  */
 public class EaselListener implements Listener {
+    private static final long SIDE_SWITCH_COOLDOWN_MS = 220L;
     private final CitySwagPlugin plugin;
+    private final Map<UUID, Long> lastSideSwitchMs = new ConcurrentHashMap<>();
 
     public EaselListener(CitySwagPlugin plugin) {
         this.plugin = plugin;
@@ -145,6 +151,11 @@ public class EaselListener implements Listener {
                 if (rightClick || leftClick) plugin.getMenuManager().openColorPalette(player);
             }
             case "switch_side" -> {
+                long now = System.currentTimeMillis();
+                long prev = lastSideSwitchMs.getOrDefault(player.getUniqueId(), 0L);
+                if (now - prev < SIDE_SWITCH_COOLDOWN_MS) return;
+                lastSideSwitchMs.put(player.getUniqueId(), now);
+
                 if (rightClick) {
                     session.cycleRegion(1);
                     player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.1f);
@@ -260,9 +271,21 @@ public class EaselListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(b -> plugin.getStudioManager().findEaselAtBlock(b) != null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(b -> plugin.getStudioManager().findEaselAtBlock(b) != null);
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        lastSideSwitchMs.remove(player.getUniqueId());
+        plugin.getMenuManager().clearPrompt(player.getUniqueId());
         plugin.getStudioManager().endSession(player.getUniqueId(), true);
         plugin.getStudioManager().dismissModeratorPreview(player);
     }
