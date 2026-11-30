@@ -2,13 +2,13 @@ package com.cityswag.studio;
 
 import com.cityswag.CitySwagPlugin;
 import com.cityswag.model.DrawTool;
-import com.cityswag.storage.DatabaseManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -16,9 +16,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
-import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.inventory.EquipmentSlot;
@@ -27,8 +26,8 @@ import org.bukkit.inventory.ItemStack;
 import java.util.UUID;
 
 /**
- * Handles easel placement/removal, canvas raycast clicks, Q-key quick undo,
- * shape tool cycling, moderator preview dismissal, and crash-safe inventory recovery.
+ * Handles standing 2-panel ArtMap easel placement/pickup, seated painting,
+ * Shift-to-dismount, Q-key quick undo, and held-map moderator preview dismissal.
  */
 public class EaselListener implements Listener {
     private final CitySwagPlugin plugin;
@@ -38,66 +37,53 @@ public class EaselListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onPlaceEasel(HangingPlaceEvent event) {
-        if (!(event.getEntity() instanceof ItemFrame frame)) return;
-        Player player = event.getPlayer();
-        if (player == null) return;
-        if (!plugin.getItemFactory().isEaselItem(event.getItemStack())) return;
+    public void onPlaceStandingEasel(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack held = event.getItem();
+        if (!plugin.getItemFactory().isEaselItem(held)) return;
 
+        event.setCancelled(true);
+        Player player = event.getPlayer();
         if (!player.hasPermission("cityswag.draw")) {
-            event.setCancelled(true);
             player.sendMessage(Component.text("You don't have permission to place a Design Easel.", NamedTextColor.RED));
             return;
         }
+        if (event.getBlockFace() != BlockFace.UP) {
+            player.sendMessage(Component.text("Right-click the top of a floor block to set up the standing easel.", NamedTextColor.YELLOW));
+            return;
+        }
+        Block clicked = event.getClickedBlock();
+        if (clicked == null) return;
 
-        frame.setVisible(true);
-        frame.setFixed(false);
-        Location loc = frame.getLocation();
-        plugin.getDatabaseManager().saveEasel(new DatabaseManager.PlacedEasel(
-                frame.getUniqueId(),
-                loc.getWorld().getName(),
-                loc.getBlockX(),
-                loc.getBlockY(),
-                loc.getBlockZ(),
-                frame.getFacing(),
-                player.getUniqueId()
-        ));
-        player.sendMessage(Component.text("Easel placed. Right-click it to start designing.", NamedTextColor.GREEN));
+        if (plugin.getStudioManager().spawnStandingEasel(player, clicked)) {
+            if (player.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+                held.setAmount(held.getAmount() - 1);
+            }
+            player.playSound(clicked.getLocation(), Sound.BLOCK_WOOD_PLACE, 0.8f, 1.0f);
+            player.sendMessage(Component.text("Studio Easel set up. Right-click either panel to sit and paint.", NamedTextColor.GREEN));
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onBreakEasel(HangingBreakEvent event) {
-        if (!(event.getEntity() instanceof ItemFrame frame)) return;
-        if (!plugin.getDatabaseManager().isEasel(frame.getUniqueId())) return;
-
-        if (plugin.getStudioManager().getSessionByEasel(frame.getUniqueId()) != null) {
-            event.setCancelled(true);
-            return;
-        }
-
-        plugin.getDatabaseManager().deleteEasel(frame.getUniqueId());
+    public void onBreakEaselHanging(HangingBreakEvent event) {
+        ItemFrame canvas = plugin.getStudioManager().resolveCanvasFrame(event.getEntity());
+        if (canvas == null) return;
         event.setCancelled(true);
-        frame.setItem(null, false);
-        frame.remove();
-        frame.getWorld().dropItemNaturally(frame.getLocation(), plugin.getItemFactory().createEaselItem());
-
-        if (event instanceof HangingBreakByEntityEvent byEntity && byEntity.getRemover() instanceof Player p) {
-            p.sendMessage(Component.text("Picked up Design Easel.", NamedTextColor.GRAY));
-        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInteractEasel(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
-        if (!(event.getRightClicked() instanceof ItemFrame frame)) return;
-        if (!plugin.getDatabaseManager().isEasel(frame.getUniqueId())) return;
+        ItemFrame canvas = plugin.getStudioManager().resolveCanvasFrame(event.getRightClicked());
+        if (canvas == null) return;
 
         event.setCancelled(true);
         Player player = event.getPlayer();
         StudioManager studio = plugin.getStudioManager();
 
         StudioSession session = studio.getSession(player.getUniqueId());
-        if (session != null && session.getEaselFrame().getUniqueId().equals(frame.getUniqueId())) {
+        if (session != null && session.getEaselFrame().getUniqueId().equals(canvas.getUniqueId())) {
             handleCanvasClick(player, session, false);
             return;
         }
@@ -107,20 +93,33 @@ public class EaselListener implements Listener {
             return;
         }
 
-        studio.setPendingEasel(player, frame);
+        studio.setPendingEasel(player, canvas);
         plugin.getMenuManager().openTemplatePicker(player);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPunchEasel(EntityDamageByEntityEvent event) {
-        if (!(event.getEntity() instanceof ItemFrame frame)) return;
-        if (!plugin.getDatabaseManager().isEasel(frame.getUniqueId())) return;
-        if (!(event.getDamager() instanceof Player player)) return;
+        ItemFrame canvas = plugin.getStudioManager().resolveCanvasFrame(event.getEntity());
+        if (canvas == null) return;
+        event.setCancelled(true);
 
+        if (!(event.getDamager() instanceof Player player)) return;
         StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
-        if (session != null && session.getEaselFrame().getUniqueId().equals(frame.getUniqueId())) {
-            event.setCancelled(true);
+        if (session != null && session.getEaselFrame().getUniqueId().equals(canvas.getUniqueId())) {
             handleCanvasClick(player, session, true);
+            return;
+        }
+
+        // Outside a session: sneak-left-click picks up the standing easel
+        if (player.isSneaking()) {
+            if (plugin.getStudioManager().removeStandingEasel(canvas)) {
+                player.playSound(canvas.getLocation(), Sound.BLOCK_WOOD_BREAK, 0.8f, 1.0f);
+                player.sendMessage(Component.text("Picked up Design Easel.", NamedTextColor.GRAY));
+            } else {
+                player.sendMessage(Component.text("Someone is currently painting at this easel.", NamedTextColor.RED));
+            }
+        } else {
+            player.sendMessage(Component.text("Sneak + left-click to pick up this Design Easel.", NamedTextColor.GRAY));
         }
     }
 
@@ -128,6 +127,15 @@ public class EaselListener implements Listener {
     public void onStudioToolUse(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
+
+        // Dismiss held-map moderator preview on right-click
+        if (plugin.getStudioManager().isModeratorPreviewing(player.getUniqueId())) {
+            event.setCancelled(true);
+            plugin.getStudioManager().dismissModeratorPreview(player);
+            plugin.getMenuManager().openModerationMenu(player, 0);
+            return;
+        }
+
         StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
         if (session == null) return;
 
@@ -145,17 +153,13 @@ public class EaselListener implements Listener {
                 case "eraser" -> DrawTool.ERASER;
                 default -> DrawTool.BRUSH_1;
             };
-            if (session.getActiveTool() != mapped) {
-                session.setActiveTool(mapped);
-            }
-            if (rightClick || leftClick) {
-                handleCanvasClick(player, session, leftClick);
-            }
+            if (session.getActiveTool() != mapped) session.setActiveTool(mapped);
+            if (rightClick || leftClick) handleCanvasClick(player, session, leftClick);
             return;
         }
 
         if (toolId.equals("shapes")) {
-            if (player.isSneaking() && rightClick) {
+            if (leftClick) {
                 DrawTool next = switch (session.getActiveTool()) {
                     case LINE -> DrawTool.RECT;
                     case RECT -> DrawTool.FILLED_RECT;
@@ -171,27 +175,20 @@ public class EaselListener implements Listener {
                     && session.getActiveTool() != DrawTool.FILLED_RECT) {
                 session.setActiveTool(DrawTool.LINE);
             }
-            if (rightClick || leftClick) {
-                handleCanvasClick(player, session, leftClick);
-            }
+            if (rightClick) handleCanvasClick(player, session, false);
             return;
         }
 
         switch (toolId) {
             case "palette" -> {
-                if (rightClick || leftClick) {
-                    plugin.getMenuManager().openColorPalette(player);
-                }
+                if (rightClick || leftClick) plugin.getMenuManager().openColorPalette(player);
             }
             case "mirror" -> {
-                if (rightClick) {
+                if (rightClick || leftClick) {
                     session.toggleMirror();
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, session.isMirrorEnabled() ? 1.4f : 0.9f);
                     player.sendActionBar(Component.text("Symmetry: " + (session.isMirrorEnabled() ? "ON" : "OFF"),
                             session.isMirrorEnabled() ? NamedTextColor.GREEN : NamedTextColor.GRAY));
-                } else if (leftClick && session.getMannequinPreview() != null) {
-                    session.getMannequinPreview().rotate(45f);
-                    player.playSound(player.getLocation(), Sound.ENTITY_ARMOR_STAND_PLACE, 0.5f, 1.3f);
                 }
             }
             case "web_preview" -> {
@@ -261,17 +258,34 @@ public class EaselListener implements Listener {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.6f);
                 player.sendActionBar(Component.text("Anchor set. Click second point in the same panel.", NamedTextColor.AQUA));
             } else {
-                player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.25f, 1.8f);
+                player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.2f, 1.8f);
             }
         }
     }
 
     /**
-     * DrawOnMap-style Q key quick-undo while inside the studio.
+     * Pressing Shift dismounts the ArtMap easel seat, saving the draft and restoring inventory.
      */
+    @EventHandler
+    public void onStandUpFromEasel(EntityDismountEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
+        if (session == null) return;
+        if (session.getSeatEntity() != null && session.getSeatEntity().getUniqueId().equals(event.getDismounted().getUniqueId())) {
+            plugin.getStudioManager().endSession(player.getUniqueId(), true);
+            player.sendMessage(Component.text("Saved draft and stepped away from easel.", NamedTextColor.GREEN));
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onQuickUndoDrop(PlayerDropItemEvent event) {
         Player player = event.getPlayer();
+        if (plugin.getStudioManager().isModeratorPreviewing(player.getUniqueId())) {
+            event.setCancelled(true);
+            plugin.getStudioManager().dismissModeratorPreview(player);
+            plugin.getMenuManager().openModerationMenu(player, 0);
+            return;
+        }
         StudioSession session = plugin.getStudioManager().getSession(player.getUniqueId());
         if (session == null) return;
 
@@ -286,7 +300,8 @@ public class EaselListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onSwapOffhandInStudio(PlayerSwapHandItemsEvent event) {
-        if (plugin.getStudioManager().isInStudio(event.getPlayer().getUniqueId())) {
+        UUID u = event.getPlayer().getUniqueId();
+        if (plugin.getStudioManager().isInStudio(u) || plugin.getStudioManager().isModeratorPreviewing(u)) {
             event.setCancelled(true);
         }
     }
@@ -294,25 +309,18 @@ public class EaselListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onInventoryClickInStudio(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (!plugin.getStudioManager().isInStudio(player.getUniqueId())) return;
+        UUID u = player.getUniqueId();
+        if (!plugin.getStudioManager().isInStudio(u) && !plugin.getStudioManager().isModeratorPreviewing(u)) return;
         if (event.getClickedInventory() != null && event.getClickedInventory().equals(player.getInventory())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
-    public void onModeratorSneakDismiss(PlayerToggleSneakEvent event) {
-        if (event.isSneaking() && plugin.getStudioManager().dismissModeratorPreview(event.getPlayer().getUniqueId())) {
-            event.getPlayer().sendActionBar(Component.text("Closed moderation preview.", NamedTextColor.GRAY));
-            plugin.getMenuManager().openModerationMenu(event.getPlayer(), 0);
-        }
-    }
-
-    @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
-        plugin.getStudioManager().endSession(uuid, true);
-        plugin.getStudioManager().dismissModeratorPreview(uuid);
+        Player player = event.getPlayer();
+        plugin.getStudioManager().endSession(player.getUniqueId(), true);
+        plugin.getStudioManager().dismissModeratorPreview(player);
     }
 
     @EventHandler

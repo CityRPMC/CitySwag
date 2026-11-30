@@ -200,23 +200,23 @@ public final class GuideManager implements Listener {
     private static Map<Integer, Page> buildPages() {
         Map<Integer, Page> m = new LinkedHashMap<>();
         m.put(9, new Page("start", Material.COMPASS, "1. Quick Start", List.of(
-                "Run /swag easel to get a Design Easel, then place it on any flat wall.",
-                "Right-click the placed easel and pick a blank garment or starter silhouette.",
-                "Paint on the UV panels. A 3D mannequin beside the easel updates live as you work.",
-                "Submit your finished draft using the emerald in slot 9. Once approved, it becomes a wearable blueprint.",
+                "Run /swag easel to get a Design Easel, then right-click the top of any floor block to set it up.",
+                "Right-click the standing easel and pick a blank garment or starter silhouette to sit down and paint.",
+                "Hold Right-Click to paint smooth strokes on the left canvas. The right panel shows a live Front and Back mannequin preview.",
+                "Press Shift to stand up and save your draft, or click the emerald in slot 9 to submit it.",
                 "Sneak-right-click an unregistered Loom to tailor single pieces or create a 16-use Master Pattern.",
                 "Load a Master Pattern into a Barrel - Loom - Barrel factory line to automate larger runs.",
                 "Finished textures appear in-game as soon as the next Nexo pack sync runs."
         )));
         m.put(10, new Page("studio", Material.FEATHER, "2. Drawing Studio", List.of(
-                "Entering an easel session backs up your inventory and places studio tools on your hotbar.",
-                "Right-click the canvas to draw with your selected tool. Left-click any painted pixel to pick its color.",
-                "Press Q (drop item) at any time to undo your last stroke. Left-click the spyglass in slot 8 to redo.",
-                "Hold the Blaze Rod (slot 4) and sneak-right-click the air to switch between Line, Outline Box, and Filled Box.",
-                "For Line and Box tools, click once to set the blue corner marker, then click a second pixel in the same panel.",
-                "Right-click the Amethyst Shard (slot 7) to toggle horizontal symmetry; left-click it to turn the 3D mannequin.",
+                "Sitting at an easel backs up your inventory and places studio tools on your hotbar.",
+                "A live white cursor box tracks the exact pixel under your crosshair. Hold Right-Click to paint continuous strokes.",
+                "Left-click any painted pixel to pick its color with the eyedropper. Press Q (drop item) to undo your last stroke.",
+                "Hold the Blaze Rod (slot 4) and left-click the air to switch between Line, Outline Box, and Filled Box.",
+                "For Line and Box tools, right-click once to set the blue corner marker, then right-click a second pixel in the same panel.",
+                "Right-click the Amethyst Shard (slot 7) to toggle horizontal symmetry.",
                 "Save custom brand colors with /swag colors set #HEX <name>. Saved colors appear at the bottom of the palette menu.",
-                "Walking away from the easel or disconnecting saves your draft and restores your inventory."
+                "Press Shift (or disconnect) at any time to stand up, save your draft, and restore your inventory."
         )));
         m.put(11, new Page("moderation", Material.SPYGLASS, "3. Drafts & Moderation", List.of(
                 "You can keep up to 5 unfinished drafts at once (/swag drafts). Delete old drafts if your slots are full.",

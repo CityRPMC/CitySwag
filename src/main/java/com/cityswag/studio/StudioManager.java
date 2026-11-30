@@ -8,53 +8,58 @@ import com.cityswag.model.GarmentTemplate;
 import com.cityswag.storage.DatabaseManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.entity.ItemFrame;
-import org.bukkit.entity.Player;
+import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapView;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Manages active easel drawing sessions, pooled MapView reuse, moderator 3D previews,
- * and crash-safe player inventory snapshots.
+ * Orchestrates standing 2-panel ArtMap-style wooden easels, seated painting sessions,
+ * 20 TPS live hover cursor updates, pooled MapViews, and seamless held-map moderator previews.
  */
 public class StudioManager {
     private final CitySwagPlugin plugin;
     private final Map<UUID, StudioSession> activeSessions = new ConcurrentHashMap<>();
     private final Map<UUID, ItemFrame> pendingEaselSelection = new ConcurrentHashMap<>();
-    private final Map<UUID, MannequinPreview> moderatorPreviews = new ConcurrentHashMap<>();
+    private final Map<UUID, ModeratorMapPreview> moderatorPreviews = new ConcurrentHashMap<>();
+
+    private record ModeratorMapPreview(ItemStack previousMainHand, int slot, MapView mapView) {}
 
     public StudioManager(CitySwagPlugin plugin) {
         this.plugin = plugin;
-        startDistanceWatchdog();
+        startCursorTickTask();
     }
 
-    private void startDistanceWatchdog() {
+    /**
+     * 20 TPS cursor tracker ONLY for players currently seated at an easel (O(activeSessions)).
+     */
+    private void startCursorTickTask() {
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            double maxDist = plugin.getConfig().getDouble("studio.max-distance", 7.0);
-            double maxDistSq = maxDist * maxDist;
+            if (activeSessions.isEmpty()) return;
             for (StudioSession session : activeSessions.values()) {
                 Player p = Bukkit.getPlayer(session.getDesignerUuid());
-                if (p == null || !p.isOnline()) {
+                if (p == null || !p.isOnline() || !session.getEaselFrame().isValid()) {
                     endSession(session.getDesignerUuid(), true);
                     continue;
                 }
-                if (!session.getEaselFrame().isValid()
-                        || !p.getWorld().equals(session.getEaselFrame().getWorld())
-                        || p.getLocation().distanceSquared(session.getEaselFrame().getLocation()) > maxDistSq) {
-                    p.sendMessage(Component.text("Left easel range. Draft saved.", NamedTextColor.YELLOW));
-                    endSession(p.getUniqueId(), true);
-                }
+                session.updateHoverCursor(p);
             }
-        }, 20L, 20L);
+        }, 1L, 1L);
     }
 
     public int getMaxDraftSlots(Player player) {
@@ -68,6 +73,187 @@ public class StudioManager {
             }
         }
         return best;
+    }
+
+    /**
+     * Spawns a standing 2-wide wooden ArtMap-style studio easel on top of {@code groundBlock}
+     * facing toward {@code player}. Left panel = Drawing Canvas, Right panel = Live Mannequin Preview.
+     */
+    public boolean spawnStandingEasel(Player player, Block groundBlock) {
+        World world = groundBlock.getWorld();
+        BlockFace facing = player.getFacing().getOppositeFace();
+        if (facing != BlockFace.NORTH && facing != BlockFace.SOUTH
+                && facing != BlockFace.EAST && facing != BlockFace.WEST) {
+            facing = BlockFace.SOUTH;
+        }
+
+        int rightX = facing.getModZ();
+        int rightZ = -facing.getModX();
+
+        Block leftBase = groundBlock.getRelative(BlockFace.UP);
+        Block rightBase = leftBase.getRelative(rightX, 0, rightZ);
+        Block leftCanvasBlock = leftBase.getRelative(BlockFace.UP);
+        Block rightPreviewBlock = rightBase.getRelative(BlockFace.UP);
+
+        if (!leftBase.isPassable() || !rightBase.isPassable()
+                || !leftCanvasBlock.isPassable() || !rightPreviewBlock.isPassable()) {
+            player.sendMessage(Component.text("Clear a 2x2 upright space above this block to place the easel.", NamedTextColor.RED));
+            return false;
+        }
+
+        // Spawn Left (Drawing Canvas) and Right (Live Mannequin Preview) upright GlowItemFrames
+        GlowItemFrame canvasFrame = spawnFixedFrame(leftCanvasBlock.getLocation(), facing);
+        GlowItemFrame previewFrame = spawnFixedFrame(rightPreviewBlock.getLocation(), facing);
+
+        String groupId = canvasFrame.getUniqueId().toString();
+        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
+        canvasFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
+        previewFrame.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
+
+        // Spawn grounded wooden A-frame easel structure using BlockDisplays (clean oak & spruce beams)
+        spawnWoodenFrameParts(world, leftBase.getLocation(), facing, groupId);
+
+        plugin.getDatabaseManager().saveEasel(new DatabaseManager.PlacedEasel(
+                canvasFrame.getUniqueId(),
+                world.getName(),
+                leftCanvasBlock.getX(),
+                leftCanvasBlock.getY(),
+                leftCanvasBlock.getZ(),
+                facing,
+                player.getUniqueId()
+        ));
+        return true;
+    }
+
+    private GlowItemFrame spawnFixedFrame(Location blockLoc, BlockFace facing) {
+        return blockLoc.getWorld().spawn(blockLoc, GlowItemFrame.class, frame -> {
+            frame.setFacingDirection(facing, true);
+            frame.setFixed(true);
+            frame.setVisible(false);
+            frame.setSilent(true);
+        });
+    }
+
+    private void spawnWoodenFrameParts(World world, Location leftBaseBlockLoc, BlockFace facing, String groupId) {
+        float yaw = faceToYaw(facing);
+        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
+        // Origin at center-bottom of the Left Base block, rotated so local +X = viewer's right, +Z = forward (facing)
+        Location origin = leftBaseBlockLoc.clone().add(0.5, 0.0, 0.5);
+
+        // 1. Main oak backing board behind both 1x1 canvases (width 2.12, height 1.12, depth 0.08)
+        spawnDisplayPart(world, origin, yaw, Material.OAK_PLANKS,
+                new Vector3f(-0.56f, 0.94f, -0.50f), new Vector3f(2.12f, 1.12f, 0.08f), groupKey, groupId);
+
+        // 2. Dark oak brush tray ledge beneath the canvases
+        spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
+                new Vector3f(-0.60f, 0.86f, -0.44f), new Vector3f(2.20f, 0.09f, 0.22f), groupKey, groupId);
+
+        // 3. Top dark oak trim rail
+        spawnDisplayPart(world, origin, yaw, Material.DARK_OAK_PLANKS,
+                new Vector3f(-0.58f, 2.04f, -0.48f), new Vector3f(2.16f, 0.08f, 0.14f), groupKey, groupId);
+
+        // 4. Three sturdy spruce legs grounded flush at y = 0.0
+        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
+                new Vector3f(-0.48f, 0.0f, -0.46f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
+        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
+                new Vector3f(1.36f, 0.0f, -0.46f), new Vector3f(0.12f, 0.90f, 0.12f), groupKey, groupId);
+        // Back stabilizer leg angled behind center
+        spawnDisplayPart(world, origin, yaw, Material.SPRUCE_PLANKS,
+                new Vector3f(0.44f, 0.0f, -0.78f), new Vector3f(0.12f, 1.55f, 0.12f), groupKey, groupId);
+    }
+
+    private void spawnDisplayPart(
+            World world,
+            Location origin,
+            float yawDeg,
+            Material material,
+            Vector3f localPos,
+            Vector3f scale,
+            org.bukkit.NamespacedKey groupKey,
+            String groupId
+    ) {
+        double rad = Math.toRadians(yawDeg);
+        double cos = Math.cos(rad);
+        double sin = Math.sin(rad);
+
+        // Rotate local (x, y, z) around Y axis so local +Z points along `facing`
+        double wx = localPos.x * cos - localPos.z * sin;
+        double wz = localPos.x * sin + localPos.z * cos;
+
+        Location loc = origin.clone().add(wx, localPos.y, wz);
+        loc.setYaw(yawDeg);
+        loc.setPitch(0f);
+
+        world.spawn(loc, BlockDisplay.class, bd -> {
+            bd.setBlock(material.createBlockData());
+            bd.setTransformation(new Transformation(
+                    new Vector3f(0f, 0f, 0f),
+                    new AxisAngle4f(),
+                    scale,
+                    new AxisAngle4f()
+            ));
+            bd.getPersistentDataContainer().set(groupKey, PersistentDataType.STRING, groupId);
+        });
+    }
+
+    /**
+     * Resolves the Left (Drawing Canvas) ItemFrame for any clicked part of a standing easel.
+     */
+    public ItemFrame resolveCanvasFrame(Entity clicked) {
+        if (clicked == null) return null;
+        String groupId = clicked.getPersistentDataContainer()
+                .get(plugin.getItemFactory().KEY_EASEL_GROUP, PersistentDataType.STRING);
+        if (groupId != null) {
+            try {
+                Entity found = Bukkit.getEntity(UUID.fromString(groupId));
+                if (found instanceof ItemFrame frame) return frame;
+            } catch (IllegalArgumentException ignored) {}
+        }
+        if (clicked instanceof ItemFrame frame && plugin.getDatabaseManager().isEasel(frame.getUniqueId())) {
+            return frame;
+        }
+        return null;
+    }
+
+    /**
+     * Finds the paired Right (Live Mannequin Preview) ItemFrame belonging to the same easel group.
+     */
+    public ItemFrame resolvePreviewFrame(ItemFrame canvasFrame) {
+        String groupId = canvasFrame.getUniqueId().toString();
+        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
+        for (Entity e : canvasFrame.getNearbyEntities(3.0, 3.0, 3.0)) {
+            if (e instanceof ItemFrame f && !f.getUniqueId().equals(canvasFrame.getUniqueId())) {
+                String g = f.getPersistentDataContainer().get(groupKey, PersistentDataType.STRING);
+                if (groupId.equals(g)) return f;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Removes all entities belonging to a standing easel and drops 1 Design Easel item.
+     */
+    public boolean removeStandingEasel(ItemFrame canvasFrame) {
+        if (getSessionByEasel(canvasFrame.getUniqueId()) != null) {
+            return false;
+        }
+        String groupId = canvasFrame.getUniqueId().toString();
+        var groupKey = plugin.getItemFactory().KEY_EASEL_GROUP;
+
+        Location dropLoc = canvasFrame.getLocation().clone();
+        for (Entity e : canvasFrame.getNearbyEntities(4.0, 4.0, 4.0)) {
+            String g = e.getPersistentDataContainer().get(groupKey, PersistentDataType.STRING);
+            if (groupId.equals(g)) {
+                if (e instanceof ItemFrame f) f.setItem(null, false);
+                e.remove();
+            }
+        }
+        canvasFrame.setItem(null, false);
+        canvasFrame.remove();
+
+        plugin.getDatabaseManager().deleteEasel(canvasFrame.getUniqueId());
+        dropLoc.getWorld().dropItemNaturally(dropLoc, plugin.getItemFactory().createEaselItem());
+        return true;
     }
 
     public void setPendingEasel(Player player, ItemFrame frame) {
@@ -92,9 +278,7 @@ public class StudioManager {
 
     public StudioSession getSessionByEasel(UUID frameUuid) {
         for (StudioSession s : activeSessions.values()) {
-            if (s.getEaselFrame().getUniqueId().equals(frameUuid)) {
-                return s;
-            }
+            if (s.getEaselFrame().getUniqueId().equals(frameUuid)) return s;
         }
         return null;
     }
@@ -132,7 +316,7 @@ public class StudioManager {
     }
 
     public void startSession(Player player, ItemFrame easelFrame, ClothingDesign design) {
-        dismissModeratorPreview(player.getUniqueId());
+        dismissModeratorPreview(player);
 
         if (design.isLocked()) {
             player.sendMessage(Component.text("This design has already been produced and cannot be edited.", NamedTextColor.RED));
@@ -151,29 +335,52 @@ public class StudioManager {
             return;
         }
 
+        // 1. Crash-safe inventory backup
         byte[] invBytes = ItemStack.serializeItemsAsBytes(player.getInventory().getContents());
         plugin.getDatabaseManager().saveInventorySnapshot(player.getUniqueId(), invBytes);
 
-        MapView mapView = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
-        ItemStack mapItem = new ItemStack(Material.FILLED_MAP);
-        MapMeta mapMeta = (MapMeta) mapItem.getItemMeta();
-        mapMeta.setMapView(mapView);
-        mapItem.setItemMeta(mapMeta);
-        easelFrame.setItem(mapItem, false);
+        // 2. Mount pooled MapViews on Left (Drawing Canvas) and Right (Live Mannequin Preview)
+        MapView canvasMap = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
+        easelFrame.setItem(buildMapItem(canvasMap), false);
 
-        MannequinPreview mannequin = null;
-        if (plugin.getConfig().getBoolean("studio.mannequin-preview-enabled", true)) {
-            mannequin = new MannequinPreview(plugin, player, easelFrame.getLocation(), easelFrame.getFacing());
-            mannequin.spawn(design);
+        ItemFrame previewFrame = resolvePreviewFrame(easelFrame);
+        MapView previewMap = plugin.getDatabaseManager().acquireEaselMap(easelFrame.getWorld());
+        if (previewFrame != null && previewFrame.isValid()) {
+            previewFrame.setItem(buildMapItem(previewMap), false);
         }
+
+        // 3. Seat player squarely in front of the upright Left Canvas (ArtMap style!)
+        Location returnLoc = player.getLocation().clone();
+        BlockFace facing = easelFrame.getFacing();
+        Location seatLoc = easelFrame.getLocation().clone().add(
+                facing.getModX() * 1.65,
+                -0.95,
+                facing.getModZ() * 1.65
+        );
+        seatLoc.setYaw(faceToYaw(facing.getOppositeFace()));
+        seatLoc.setPitch(0f);
+
+        ArmorStand seat = easelFrame.getWorld().spawn(seatLoc, ArmorStand.class, stand -> {
+            stand.setVisible(false);
+            stand.setGravity(false);
+            stand.setInvulnerable(true);
+            stand.setMarker(true);
+            stand.setPersistent(false);
+            stand.setSilent(true);
+        });
+        player.teleport(seatLoc);
+        seat.addPassenger(player);
 
         int maxUndo = plugin.getConfig().getInt("studio.max-undo-steps", 40);
         StudioSession session = new StudioSession(
                 player.getUniqueId(),
                 design,
                 easelFrame,
-                mapView,
-                mannequin,
+                previewFrame,
+                canvasMap,
+                previewMap,
+                seat,
+                returnLoc,
                 maxUndo
         );
         activeSessions.put(player.getUniqueId(), session);
@@ -181,8 +388,16 @@ public class StudioManager {
         equipStudioHotbar(player);
         session.refreshVisuals(true);
 
-        player.sendMessage(Component.text("Studio active. ", NamedTextColor.GOLD)
-                .append(Component.text("Right-click easel to draw, Left-click to pick color, press Q to undo.", NamedTextColor.GRAY)));
+        player.sendMessage(Component.text("Seated at Design Easel. ", NamedTextColor.GOLD)
+                .append(Component.text("Hold Right-Click to draw, Left-Click to pick color, Q to undo, Shift to stand up & save.", NamedTextColor.GRAY)));
+    }
+
+    private ItemStack buildMapItem(MapView view) {
+        ItemStack mapItem = new ItemStack(Material.FILLED_MAP);
+        MapMeta meta = (MapMeta) mapItem.getItemMeta();
+        meta.setMapView(view);
+        mapItem.setItemMeta(meta);
+        return mapItem;
     }
 
     private void equipStudioHotbar(Player player) {
@@ -191,35 +406,35 @@ public class StudioManager {
 
         player.getInventory().setItem(0, f.createStudioTool(
                 Material.FEATHER, "brush_1", "1px Brush", NamedTextColor.AQUA,
-                "Right-click easel: paint 1 pixel.", "Left-click easel: eyedropper."));
+                "Hold Right-click on canvas to paint smooth strokes.",
+                "Left-click canvas to eyedropper."));
         player.getInventory().setItem(1, f.createStudioTool(
                 Material.BRUSH, "brush_2", "2px Brush", NamedTextColor.AQUA,
-                "Right-click easel: paint 2x2 pixels."));
+                "Hold Right-click to paint 2x2 strokes."));
         player.getInventory().setItem(2, f.createStudioTool(
                 Material.WATER_BUCKET, "fill", "Fill Bucket", NamedTextColor.BLUE,
                 "Right-click a UV panel to flood-fill."));
         player.getInventory().setItem(3, f.createStudioTool(
                 Material.BLAZE_ROD, "shapes", "Shape Tool (Line / Box)", NamedTextColor.GOLD,
-                "Sneak + Right-click air: cycle Line, Outline Box, Filled Box.",
-                "Click two points inside a UV panel to draw."));
+                "Left-click air to cycle Line, Outline Box, Filled Box.",
+                "Right-click two points in a panel to draw."));
         player.getInventory().setItem(4, f.createStudioTool(
                 Material.SPONGE, "eraser", "Eraser", NamedTextColor.RED,
-                "Right-click easel: clear pixel to transparent."));
+                "Hold Right-click to erase pixels."));
         player.getInventory().setItem(5, f.createStudioTool(
                 Material.RED_DYE, "palette", "Color Palette", NamedTextColor.LIGHT_PURPLE,
-                "Right-click: swatches, saved colors, or #HEX input."));
+                "Right-click: swatches, saved colors, or #HEX."));
         player.getInventory().setItem(6, f.createStudioTool(
-                Material.AMETHYST_SHARD, "mirror", "Symmetry & 3D Turn", NamedTextColor.YELLOW,
-                "Right-click: toggle horizontal symmetry.",
-                "Left-click: rotate 3D mannequin 45 degrees."));
+                Material.AMETHYST_SHARD, "mirror", "Toggle Symmetry", NamedTextColor.YELLOW,
+                "Right-click: toggle horizontal mirror symmetry."));
         player.getInventory().setItem(7, f.createStudioTool(
                 Material.SPYGLASS, "web_preview", "Web Preview & Redo", NamedTextColor.GREEN,
                 "Right-click: open Web 3D Preview link.",
                 "Left-click: redo last undone stroke (Q = undo)."));
         player.getInventory().setItem(8, f.createStudioTool(
-                Material.EMERALD, "publish_exit", "Publish or Save", NamedTextColor.GREEN,
-                "Right-click: submit/publish menu.",
-                "Left-click: save draft and exit studio."));
+                Material.EMERALD, "publish_exit", "Submit / Save & Exit", NamedTextColor.GREEN,
+                "Right-click: open Submit / Publish menu.",
+                "Left-click (or Shift): save draft and stand up."));
 
         player.getInventory().setHeldItemSlot(0);
     }
@@ -234,8 +449,17 @@ public class StudioManager {
             if (session.getEaselFrame().isValid()) {
                 session.getEaselFrame().setItem(null, false);
             }
-            plugin.getDatabaseManager().releaseEaselMap(session.getMapView());
+            if (session.getPreviewFrame() != null && session.getPreviewFrame().isValid()) {
+                session.getPreviewFrame().setItem(null, false);
+            }
+            plugin.getDatabaseManager().releaseEaselMap(session.getCanvasMapView());
+            plugin.getDatabaseManager().releaseEaselMap(session.getPreviewMapView());
             session.cleanup();
+
+            Player p = Bukkit.getPlayer(playerUuid);
+            if (p != null && p.isOnline() && session.getReturnLocation() != null) {
+                p.teleport(session.getReturnLocation());
+            }
         }
 
         Player player = Bukkit.getPlayer(playerUuid);
@@ -244,26 +468,47 @@ public class StudioManager {
         }
     }
 
-    // ---- Moderator 3D Mannequin Inspection ----
+    // ---- Seamless Held-Map Moderator Inspection ----
 
     public void showModeratorPreview(Player moderator, ClothingDesign design) {
-        dismissModeratorPreview(moderator.getUniqueId());
-        BlockFace face = moderator.getFacing().getOppositeFace();
-        Location frontLoc = moderator.getLocation().getBlock().getRelative(moderator.getFacing(), 2).getLocation();
-        MannequinPreview preview = new MannequinPreview(plugin, moderator, frontLoc, face);
-        preview.spawn(design);
-        moderatorPreviews.put(moderator.getUniqueId(), preview);
-        moderator.sendMessage(Component.text("Previewing '" + design.getName() + "' by " + design.getDesignerName()
-                + ". Sneak to close preview.", NamedTextColor.AQUA));
+        dismissModeratorPreview(moderator);
+
+        int slot = moderator.getInventory().getHeldItemSlot();
+        ItemStack previous = moderator.getInventory().getItem(slot);
+
+        MapView view = plugin.getDatabaseManager().acquireEaselMap(moderator.getWorld());
+        view.getRenderers().forEach(view::removeRenderer);
+        view.addRenderer(new MannequinMapRenderer(moderator.getUniqueId(), design));
+
+        ItemStack mapItem = buildMapItem(view);
+        MapMeta meta = (MapMeta) mapItem.getItemMeta();
+        meta.displayName(Component.text("Inspect: " + design.getName(), NamedTextColor.AQUA)
+                .decoration(TextDecoration.ITALIC, false));
+        mapItem.setItemMeta(meta);
+
+        moderator.getInventory().setItem(slot, mapItem);
+        moderatorPreviews.put(moderator.getUniqueId(), new ModeratorMapPreview(previous, slot, view));
+        moderator.sendMessage(Component.text("Inspecting '" + design.getName() + "' by " + design.getDesignerName()
+                + ". Press Q or right-click to return to Moderation Queue.", NamedTextColor.AQUA));
     }
 
-    public boolean dismissModeratorPreview(UUID uuid) {
-        MannequinPreview prev = moderatorPreviews.remove(uuid);
+    public boolean isModeratorPreviewing(UUID uuid) {
+        return moderatorPreviews.containsKey(uuid);
+    }
+
+    public boolean dismissModeratorPreview(Player moderator) {
+        ModeratorMapPreview prev = moderatorPreviews.remove(moderator.getUniqueId());
+        if (prev == null) return false;
+        moderator.getInventory().setItem(prev.slot(), prev.previousMainHand());
+        plugin.getDatabaseManager().releaseEaselMap(prev.mapView());
+        return true;
+    }
+
+    public void dismissModeratorPreviewOffline(UUID uuid) {
+        ModeratorMapPreview prev = moderatorPreviews.remove(uuid);
         if (prev != null) {
-            prev.destroy();
-            return true;
+            plugin.getDatabaseManager().releaseEaselMap(prev.mapView());
         }
-        return false;
     }
 
     public void restoreInventoryIfPresent(Player player) {
@@ -286,7 +531,19 @@ public class StudioManager {
             endSession(uuid, true);
         }
         for (UUID uuid : moderatorPreviews.keySet().toArray(new UUID[0])) {
-            dismissModeratorPreview(uuid);
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null && p.isOnline()) dismissModeratorPreview(p);
+            else dismissModeratorPreviewOffline(uuid);
         }
+    }
+
+    private static float faceToYaw(BlockFace face) {
+        return switch (face) {
+            case SOUTH -> 0f;
+            case WEST -> 90f;
+            case NORTH -> 180f;
+            case EAST -> -90f;
+            default -> 0f;
+        };
     }
 }

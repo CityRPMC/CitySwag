@@ -48,6 +48,7 @@ public class ClothingItemFactory {
 
     public final NamespacedKey KEY_COLORFAST_DYE;
     public final NamespacedKey KEY_EASEL_ITEM;
+    public final NamespacedKey KEY_EASEL_GROUP;
     public final NamespacedKey KEY_STUDIO_TOOL;
 
     public record GarmentMetadata(
@@ -77,6 +78,7 @@ public class ClothingItemFactory {
 
         this.KEY_COLORFAST_DYE = new NamespacedKey(plugin, "colorfast_dye");
         this.KEY_EASEL_ITEM = new NamespacedKey(plugin, "easel_item");
+        this.KEY_EASEL_GROUP = new NamespacedKey(plugin, "easel_group");
         this.KEY_STUDIO_TOOL = new NamespacedKey(plugin, "studio_tool");
     }
 
@@ -367,12 +369,13 @@ public class ClothingItemFactory {
     // ---- Easels & Studio Tools ----
 
     public ItemStack createEaselItem() {
-        ItemStack item = new ItemStack(Material.ITEM_FRAME);
+        ItemStack item = new ItemStack(Material.ARMOR_STAND);
         ItemMeta meta = item.getItemMeta();
         meta.displayName(ni(Component.text("Design Easel", NamedTextColor.GOLD).decoration(TextDecoration.BOLD, true)));
         meta.lore(List.of(
-                ni(Component.text("Place on a wall to paint custom clothing.", NamedTextColor.GRAY)),
-                ni(Component.text("Right-click the placed easel to open the studio.", NamedTextColor.YELLOW))
+                ni(Component.text("Right-click the ground to set up a standing", NamedTextColor.GRAY)),
+                ni(Component.text("2-panel studio easel with live mannequin preview.", NamedTextColor.GRAY)),
+                ni(Component.text("Right-click the easel to sit and paint.", NamedTextColor.YELLOW))
         ));
         meta.getPersistentDataContainer().set(KEY_EASEL_ITEM, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
