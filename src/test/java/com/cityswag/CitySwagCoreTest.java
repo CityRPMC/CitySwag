@@ -5,6 +5,7 @@ import com.cityswag.nexo.NexoPackExporter;
 import com.cityswag.recipe.DyeRecipeCalculator;
 import com.cityswag.studio.PaletteUtil;
 import com.cityswag.studio.PlayerSkinCache;
+import com.cityswag.web.WebPreviewServer;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.Test;
@@ -12,8 +13,13 @@ import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -175,5 +181,40 @@ class CitySwagCoreTest {
         int[] modernPx = PlayerSkinCache.extractNormalized64x64(modern);
         assertEquals(0xFF112233, PlayerSkinCache.sampleComposite(modernPx, 8, 8, 40, 8));
         assertEquals(0xFFE0B892, PlayerSkinCache.sampleComposite(modernPx, 9, 8, 41, 8));
+    }
+
+    @Test
+    void testFitPreviewPackZipContainsMcmetaAndEquipmentAssets() throws Exception {
+        ClothingDesign hoodie = new ClothingDesign(
+                "cs_zip01", "Zip Hoodie", "Brand", "Col",
+                UUID.randomUUID(), "Tester", GarmentSlot.CHESTPLATE,
+                0x2E3440, 0, 0, 0, DesignStatus.DRAFT, false, 0, 0,
+                GarmentTemplate.HOODIE.generatePixels(), 1000L, 1000L
+        );
+        ClothingDesign jeans = new ClothingDesign(
+                "cs_zip02", "Zip Jeans", "Brand", "Col",
+                UUID.randomUUID(), "Tester", GarmentSlot.LEGGINGS,
+                0x3B5998, 0, 0, 0, DesignStatus.DRAFT, false, 0, 0,
+                GarmentTemplate.JEANS.generatePixels(), 1000L, 1000L
+        );
+        Map<GarmentSlot, ClothingDesign> outfit = new EnumMap<>(GarmentSlot.class);
+        outfit.put(GarmentSlot.CHESTPLATE, hoodie);
+        outfit.put(GarmentSlot.LEGGINGS, jeans);
+
+        byte[] zipBytes = WebPreviewServer.buildPreviewPackZip("cityswag", "abc123def456", outfit);
+        assertTrue(zipBytes.length > 200);
+
+        Set<String> entries = new HashSet<>();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry e;
+            while ((e = zis.getNextEntry()) != null) {
+                entries.add(e.getName());
+            }
+        }
+        assertTrue(entries.contains("pack.mcmeta"));
+        assertTrue(entries.contains("assets/cityswag/textures/entity/equipment/humanoid/testfit_abc123def456_chestplate.png"));
+        assertTrue(entries.contains("assets/cityswag/equipment/testfit_abc123def456_chestplate.json"));
+        assertTrue(entries.contains("assets/cityswag/textures/entity/equipment/humanoid_leggings/testfit_abc123def456_leggings.png"));
+        assertTrue(entries.contains("assets/cityswag/equipment/testfit_abc123def456_leggings.json"));
     }
 }

@@ -4,20 +4,27 @@ import com.cityswag.CitySwagPlugin;
 import com.cityswag.item.ClothingItemFactory;
 import com.cityswag.model.ClothingDesign;
 import com.cityswag.model.DesignStatus;
+import com.cityswag.model.GarmentSlot;
 import com.cityswag.model.GarmentTemplate;
 import com.cityswag.storage.DatabaseManager;
+import com.cityswag.web.WebPreviewServer;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.*;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Map;
@@ -59,7 +66,7 @@ public class StudioManager {
                             .append(Component.text(" | ", NamedTextColor.DARK_GRAY))
                             .append(Component.text(PaletteUtil.toHex(session.getActiveColorRgb()),
                                     TextColor.color(session.getActiveColorRgb())))
-                            .append(Component.text(" | R-Click: Draw · L-Click: Pick · Q: Undo · Shift: Exit", NamedTextColor.GRAY)));
+                            .append(Component.text(" | R-Click: Draw · L-Click: Pick · F: Test Fit · Q: Undo · Shift: Exit", NamedTextColor.GRAY)));
                 }
             }
         }, 1L, 1L);
@@ -170,6 +177,7 @@ public class StudioManager {
         pendingEaselSelection.remove(player.getUniqueId());
     }
 
+    public PlayerSkinCache getSkinCache() { return skinCache; }
     public StudioSession getSession(UUID playerUuid) { return activeSessions.get(playerUuid); }
     public boolean isInStudio(UUID playerUuid) { return activeSessions.containsKey(playerUuid); }
 
@@ -272,11 +280,13 @@ public class StudioManager {
                 board,
                 seat,
                 returnLoc,
-                maxUndo
+                maxUndo,
+                () -> plugin.getWebPreviewServer().notifyDesignChanged(design.getId())
         );
         activeSessions.put(player.getUniqueId(), session);
+        plugin.getWebPreviewServer().notifyDesignChanged(design.getId());
 
-        java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> fullOutfit = findMatchingCollectionOutfit(design);
+        java.util.Map<GarmentSlot, ClothingDesign> fullOutfit = resolveLiveOutfit(design);
         int[] cachedSkin = skinCache.getCached(player.getUniqueId());
         board.spawnFullStudio(design, fullOutfit, cachedSkin, session.getActiveRegion(), session.buildHeaderText());
         board.updateHeader(session.buildHeaderText(), session.getActiveColorRgb());
@@ -292,15 +302,18 @@ public class StudioManager {
         }
 
         player.sendMessage(Component.text("Studio ready. ", NamedTextColor.GOLD)
-                .append(Component.text("Hold Right-Click to paint, use Compass (slot 7) to switch sides & turn mannequin, Q to undo, Shift to stand up.", NamedTextColor.GRAY)));
+                .append(Component.text("Right-Click to paint · Compass (slot 7) to switch sides · F for real-armor Test Fit · Q to undo · Shift to exit.", NamedTextColor.GRAY)));
+        if (plugin.getWebPreviewServer().isRunning()) {
+            sendLiveWebPreviewLink(player, design);
+        }
     }
 
     /**
      * Collects the designer's latest non-revoked pieces from the same Brand + Collection
-     * for the other armor slots so the 3D mannequin shows the complete matching outfit.
+     * for the other armor slots so both the 3D mannequin and previews show the complete outfit.
      */
-    private java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> findMatchingCollectionOutfit(ClothingDesign active) {
-        java.util.Map<com.cityswag.model.GarmentSlot, ClothingDesign> map = new java.util.EnumMap<>(com.cityswag.model.GarmentSlot.class);
+    public java.util.Map<GarmentSlot, ClothingDesign> resolveLiveOutfit(ClothingDesign active) {
+        java.util.Map<GarmentSlot, ClothingDesign> map = new java.util.EnumMap<>(GarmentSlot.class);
         for (ClothingDesign candidate : plugin.getDatabaseManager().getAllDesigns()) {
             if (candidate.isRevoked() || candidate.getSlot() == active.getSlot()) continue;
             if (!candidate.getDesignerUuid().equals(active.getDesignerUuid())) continue;
@@ -312,6 +325,119 @@ public class StudioManager {
         }
         map.put(active.getSlot(), active);
         return map;
+    }
+
+    /**
+     * Sends a clickable link to the live-updating 3D WebGL preview for this design.
+     */
+    public void sendLiveWebPreviewLink(Player player, ClothingDesign design) {
+        String url = plugin.getWebPreviewServer().createPreviewUrl(design);
+        if (url == null) {
+            player.sendMessage(Component.text("Web 3D Preview server is disabled in config.yml.", NamedTextColor.YELLOW));
+            return;
+        }
+        player.sendMessage(Component.text("Live 3D Web Preview: ", NamedTextColor.AQUA)
+                .append(Component.text(url, NamedTextColor.GREEN)
+                        .decorate(TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.openUrl(url))));
+    }
+
+    /**
+     * Packages the designer's live draft outfit into a tiny ~5 KB temporary resource pack,
+     * pushes it privately to just this designer (stacked on top of Nexo), and equips a real
+     * private ArmorStand beside the easel with the exact final equippable armor items.
+     */
+    public void triggerTestFit(Player player) {
+        StudioSession session = activeSessions.get(player.getUniqueId());
+        if (session == null) return;
+        if (!plugin.getWebPreviewServer().isRunning()) {
+            player.sendMessage(Component.text("Test Fit requires web-preview.enabled: true in config.yml to serve the temporary preview pack.", NamedTextColor.RED));
+            return;
+        }
+
+        DatabaseManager.PlacedEasel easel = plugin.getDatabaseManager().getEasel(session.getEaselId());
+        if (easel == null || easel.toLocation() == null || easel.toLocation().getWorld() == null) return;
+
+        java.util.Map<GarmentSlot, ClothingDesign> outfit = resolveLiveOutfit(session.getDesign());
+        WebPreviewServer.TempPackInfo info = plugin.getWebPreviewServer().registerTempPreviewPack(outfit);
+        if (info == null) {
+            player.sendMessage(Component.text("Could not package Test Fit preview.", NamedTextColor.RED));
+            return;
+        }
+
+        // Remove previous temporary pack from this player if one was active
+        if (session.getActiveTestFitPackUuid() != null) {
+            player.removeResourcePack(session.getActiveTestFitPackUuid());
+            plugin.getWebPreviewServer().removeTempPreviewPack(session.getActiveTestFitPackId());
+        }
+        session.setActiveTestFitPack(info.packUuid(), info.packId());
+
+        // Spawn or refresh a private real ArmorStand to the left of the easel facing the designer
+        Location origin = easel.toLocation().clone().add(0.5, 0.0, 0.5);
+        BlockFace facing = easel.facing();
+        int rightX = facing.getModZ();
+        int rightZ = -facing.getModX();
+        Location standLoc = origin.clone().add(
+                -rightX * 1.25 + facing.getModX() * 0.60,
+                0.0,
+                -rightZ * 1.25 + facing.getModZ() * 0.60
+        );
+        standLoc.setYaw(faceToYaw(facing) - 22f);
+        standLoc.setPitch(0f);
+
+        ArmorStand stand = session.getTestFitStand();
+        if (stand == null || !stand.isValid()) {
+            stand = origin.getWorld().spawn(standLoc, ArmorStand.class, s -> {
+                s.setVisibleByDefault(false);
+                s.setArms(true);
+                s.setBasePlate(false);
+                s.setGravity(false);
+                s.setInvulnerable(true);
+                s.setPersistent(false);
+                s.setSilent(true);
+                s.customName(Component.text("Test Fit (Real Armor)", NamedTextColor.GOLD));
+                s.setCustomNameVisible(true);
+            });
+            player.showEntity(plugin, stand);
+            session.setTestFitStand(stand);
+        }
+
+        EntityEquipment eq = stand.getEquipment();
+        if (eq != null) {
+            eq.clear();
+            ClothingItemFactory factory = plugin.getItemFactory();
+            for (java.util.Map.Entry<GarmentSlot, ClothingDesign> e : outfit.entrySet()) {
+                GarmentSlot slot = e.getKey();
+                ClothingDesign d = e.getValue();
+                String assetId = info.assetIds().get(slot);
+                if (assetId == null) continue;
+                ItemStack piece = factory.createTestFitArmorPiece(slot, assetId, d.getPrimaryColorRgb());
+                switch (slot) {
+                    case HELMET -> eq.setHelmet(piece);
+                    case CHESTPLATE -> eq.setChestplate(piece);
+                    case LEGGINGS -> eq.setLeggings(piece);
+                    case BOOTS -> eq.setBoots(piece);
+                }
+            }
+            if (!outfit.containsKey(GarmentSlot.HELMET)) {
+                ItemStack skull = new ItemStack(Material.PLAYER_HEAD);
+                SkullMeta sm = (SkullMeta) skull.getItemMeta();
+                sm.setOwningPlayer(player);
+                skull.setItemMeta(sm);
+                eq.setHelmet(skull);
+            }
+        }
+
+        player.addResourcePack(
+                info.packUuid(),
+                info.url(),
+                info.sha1(),
+                "CitySwag Test Fit: loading live preview of your real armor.",
+                false
+        );
+        player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.8f, 1.15f);
+        player.sendMessage(Component.text("Test Fit updated on the Armor Stand to your left. ", NamedTextColor.GOLD)
+                .append(Component.text("Press F again after more edits to refresh, or Shift to exit (auto-removes temp pack).", NamedTextColor.GRAY)));
     }
 
     private void equipStudioHotbar(Player player) {
@@ -365,6 +491,13 @@ public class StudioManager {
             session.cleanup();
 
             Player p = Bukkit.getPlayer(playerUuid);
+            if (session.getActiveTestFitPackUuid() != null) {
+                if (p != null && p.isOnline()) {
+                    p.removeResourcePack(session.getActiveTestFitPackUuid());
+                }
+                plugin.getWebPreviewServer().removeTempPreviewPack(session.getActiveTestFitPackId());
+                session.setActiveTestFitPack(null, null);
+            }
             if (p != null && p.isOnline()) {
                 DatabaseManager.PlacedEasel easel = plugin.getDatabaseManager().getEasel(session.getEaselId());
                 if (easel != null) setIdleLabelVisible(p, easel, true);

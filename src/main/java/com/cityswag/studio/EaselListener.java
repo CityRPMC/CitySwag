@@ -33,8 +33,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class EaselListener implements Listener {
     private static final long SIDE_SWITCH_COOLDOWN_MS = 220L;
+    private static final long TEST_FIT_COOLDOWN_MS = 2500L;
     private final CitySwagPlugin plugin;
     private final Map<UUID, Long> lastSideSwitchMs = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastTestFitMs = new ConcurrentHashMap<>();
 
     public EaselListener(CitySwagPlugin plugin) {
         this.plugin = plugin;
@@ -257,8 +259,14 @@ public class EaselListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onSwapOffhand(PlayerSwapHandItemsEvent event) {
-        if (plugin.getStudioManager().isInStudio(event.getPlayer().getUniqueId())) {
+        Player player = event.getPlayer();
+        if (plugin.getStudioManager().isInStudio(player.getUniqueId())) {
             event.setCancelled(true);
+            long now = System.currentTimeMillis();
+            long prev = lastTestFitMs.getOrDefault(player.getUniqueId(), 0L);
+            if (now - prev < TEST_FIT_COOLDOWN_MS) return;
+            lastTestFitMs.put(player.getUniqueId(), now);
+            plugin.getStudioManager().triggerTestFit(player);
         }
     }
 
@@ -285,6 +293,7 @@ public class EaselListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         lastSideSwitchMs.remove(player.getUniqueId());
+        lastTestFitMs.remove(player.getUniqueId());
         plugin.getMenuManager().clearPrompt(player.getUniqueId());
         plugin.getStudioManager().endSession(player.getUniqueId(), true);
         plugin.getStudioManager().dismissModeratorPreview(player);

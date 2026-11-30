@@ -7,6 +7,8 @@ import org.bukkit.entity.Player;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.net.http.HttpClient;
@@ -118,5 +120,22 @@ public final class PlayerSkinCache {
             return skin64x64[baseY * SKIN_W + baseX];
         }
         return 0;
+    }
+
+    /**
+     * Encodes a normalized 64x64 ARGB skin array back to PNG bytes for the live Web 3D Preview.
+     */
+    public static byte[] renderSkinToPngBytes(int[] skin64x64) throws IOException {
+        BufferedImage img = new BufferedImage(SKIN_W, SKIN_H, BufferedImage.TYPE_INT_ARGB);
+        if (skin64x64 != null && skin64x64.length >= SKIN_W * SKIN_H) {
+            for (int y = 0; y < SKIN_H; y++) {
+                for (int x = 0; x < SKIN_W; x++) {
+                    img.setRGB(x, y, skin64x64[y * SKIN_W + x]);
+                }
+            }
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ImageIO.write(img, "PNG", baos);
+        return baos.toByteArray();
     }
 }

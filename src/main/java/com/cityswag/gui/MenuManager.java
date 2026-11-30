@@ -268,8 +268,15 @@ public class MenuManager implements Listener {
                 NamedTextColor.LIGHT_PURPLE,
                 "Click to set max copies (0 = Unlimited)."));
 
+        inv.setItem(14, button(Material.ARMOR_STAND, "Test Fit (Real Armor)", NamedTextColor.GOLD,
+                "Loads a tiny private preview pack for just you",
+                "and equips the real final armor on an Armor Stand.",
+                "Shortcut while painting: press F (Swap Hands)."));
         inv.setItem(15, button(Material.WRITABLE_BOOK, "Save Draft & Close", NamedTextColor.GRAY,
                 "Keep as an unpublished draft."));
+        inv.setItem(22, button(Material.SPYGLASS, "Live 3D Web Preview", NamedTextColor.AQUA,
+                "Sends a clickable link to a live 3D Minecraft",
+                "player viewer that updates as you paint."));
 
         double minCov = plugin.getConfig().getDouble("studio.minimum-uv-coverage", 0.25);
         double curCov = design.computeUvCoverage();
@@ -582,6 +589,18 @@ public class MenuManager implements Listener {
             case 11 -> promptChat(player, PromptKind.BRAND_NAME, designId, "Enter brand name in chat (or 'cancel'):");
             case 12 -> promptChat(player, PromptKind.COLLECTION_NAME, designId, "Enter collection name in chat (or 'cancel'):");
             case 13 -> promptChat(player, PromptKind.EDITION_CAP, designId, "Enter max Limited Edition count (0 for Unlimited, or 'cancel'):");
+            case 14 -> {
+                player.closeInventory();
+                if (plugin.getStudioManager().isInStudio(player.getUniqueId())) {
+                    plugin.getStudioManager().triggerTestFit(player);
+                } else {
+                    player.sendMessage(Component.text("Sit at a Design Easel to run an in-game Test Fit preview.", NamedTextColor.YELLOW));
+                }
+            }
+            case 22 -> {
+                player.closeInventory();
+                plugin.getStudioManager().sendLiveWebPreviewLink(player, design);
+            }
             case 15 -> {
                 player.closeInventory();
                 if (plugin.getStudioManager().isInStudio(player.getUniqueId())) {

@@ -136,6 +136,26 @@ public class ClothingItemFactory {
         return item;
     }
 
+    /**
+     * Creates a non-tradeable preview leather armor piece bound to a temporary Test Fit asset ID
+     * for displaying the exact final equippable armor on a studio ArmorStand.
+     */
+    public ItemStack createTestFitArmorPiece(GarmentSlot slot, String customAssetId, int rgb) {
+        ItemStack item = new ItemStack(slot.getLeatherMaterial());
+        LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
+        meta.setColor(Color.fromRGB(rgb & 0xFFFFFF));
+        meta.setUnbreakable(true);
+        meta.addItemFlags(ItemFlag.HIDE_DYE, ItemFlag.HIDE_UNBREAKABLE);
+        item.setItemMeta(meta);
+
+        String ns = plugin.getNexoPackExporter().getNamespace();
+        Equippable equippable = Equippable.equippable(slot.getEquipmentSlot())
+                .assetId(Key.key(ns, customAssetId))
+                .build();
+        item.setData(DataComponentTypes.EQUIPPABLE, equippable);
+        return item;
+    }
+
     public void updateGarmentCondition(ItemStack item, int newCondition) {
         if (!isGarment(item)) return;
         int clamped = Math.max(0, Math.min(100, newCondition));

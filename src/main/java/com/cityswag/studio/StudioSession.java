@@ -25,9 +25,14 @@ public class StudioSession {
     private final ArmorStand seatEntity;
     private final Location returnLocation;
     private final int maxUndo;
+    private final Runnable onPixelsChanged;
 
     private final Deque<int[]> undoStack = new ArrayDeque<>();
     private final Deque<int[]> redoStack = new ArrayDeque<>();
+
+    private UUID activeTestFitPackUuid;
+    private String activeTestFitPackId;
+    private ArmorStand testFitStand;
 
     private int regionIndex = 0;
     private DrawTool activeTool = DrawTool.BRUSH_1;
@@ -46,7 +51,8 @@ public class StudioSession {
             DisplayStudioBoard board,
             ArmorStand seatEntity,
             Location returnLocation,
-            int maxUndo
+            int maxUndo,
+            Runnable onPixelsChanged
     ) {
         this.designerUuid = designerUuid;
         this.easelId = easelId;
@@ -55,6 +61,7 @@ public class StudioSession {
         this.seatEntity = seatEntity;
         this.returnLocation = returnLocation;
         this.maxUndo = Math.max(5, maxUndo);
+        this.onPixelsChanged = onPixelsChanged;
     }
 
     public UUID getDesignerUuid() { return designerUuid; }
@@ -67,6 +74,26 @@ public class StudioSession {
     public int getActiveColorRgb() { return activeColorRgb; }
     public boolean isMirrorEnabled() { return mirrorEnabled; }
     public boolean hasShapeAnchor() { return anchorLx >= 0 && anchorLy >= 0; }
+
+    public UUID getActiveTestFitPackUuid() { return activeTestFitPackUuid; }
+    public String getActiveTestFitPackId() { return activeTestFitPackId; }
+    public ArmorStand getTestFitStand() { return testFitStand; }
+
+    public void setActiveTestFitPack(UUID packUuid, String packId) {
+        this.activeTestFitPackUuid = packUuid;
+        this.activeTestFitPackId = packId;
+    }
+
+    public void setTestFitStand(ArmorStand stand) {
+        if (this.testFitStand != null && this.testFitStand != stand && this.testFitStand.isValid()) {
+            this.testFitStand.remove();
+        }
+        this.testFitStand = stand;
+    }
+
+    private void firePixelsChanged() {
+        if (onPixelsChanged != null) onPixelsChanged.run();
+    }
 
     public UvRegion getActiveRegion() {
         List<UvRegion> regions = design.getSlot().getRegions();
@@ -134,6 +161,7 @@ public class StudioSession {
         design.setPixels(undoStack.pop());
         design.setPrimaryColorRgb(design.computeDominantRgb());
         board.refreshColors(design);
+        firePixelsChanged();
         return true;
     }
 
@@ -144,6 +172,7 @@ public class StudioSession {
         design.setPixels(redoStack.pop());
         design.setPrimaryColorRgb(design.computeDominantRgb());
         board.refreshColors(design);
+        firePixelsChanged();
         return true;
     }
 
@@ -188,6 +217,7 @@ public class StudioSession {
             }
             design.setPrimaryColorRgb(design.computeDominantRgb());
             board.refreshColors(design);
+            firePixelsChanged();
             return true;
         }
 
@@ -226,6 +256,7 @@ public class StudioSession {
 
         design.setPrimaryColorRgb(design.computeDominantRgb());
         board.refreshColors(design);
+        firePixelsChanged();
         return true;
     }
 
@@ -300,6 +331,10 @@ public class StudioSession {
 
     public void cleanup() {
         board.destroyAll();
+        if (testFitStand != null && testFitStand.isValid()) {
+            testFitStand.remove();
+        }
+        testFitStand = null;
         if (seatEntity != null && seatEntity.isValid()) {
             seatEntity.eject();
             seatEntity.remove();
