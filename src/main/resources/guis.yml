@@ -1,0 +1,37 @@
+designsmenu:
+  title: "&8Clothing designs"
+  size: 54
+  icon-lore:
+    - "&7Designed by &f%designer%"
+    - "&7%type% - %date%"
+    - "&8ID %id%"
+    - " "
+    - "&aClick &7to make a copy."
+  clickable-items:
+    previous:
+      material: ARROW
+      name: "&cPrevious"
+      slot: 48
+    next:
+      material: ARROW
+      name: "&aNext"
+      slot: 50
+staffmenu:
+  title: "&8Manage designs"
+  size: 54
+  icon-lore:
+    - "&7Designed by &f%designer%"
+    - "&8%uuid%"
+    - "&7%type% - %date%"
+    - "&8ID %id%"
+    - " "
+    - "&cShift + right click &7to remove."
+  clickable-items:
+    previous:
+      material: ARROW
+      name: "&cPrevious"
+      slot: 48
+    next:
+      material: ARROW
+      name: "&aNext"
+      slot: 50

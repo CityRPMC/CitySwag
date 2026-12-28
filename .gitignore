@@ -1,9 +1,5 @@
-.gradle/
-build/
-out/
+target/
+dependency-reduced-pom.xml
+.DS_Store
 .idea/
 *.iml
-.DS_Store
-*.db
-*.db-shm
-*.db-wal

@@ -1,105 +1,57 @@
-# CitySwag configuration (Paper / Purpur 26.3+)
-schema-version: 2
+settings:
+  database:
+    # sqlite or mysql
+    type: sqlite
+    mysql:
+      hostname: "localhost"
+      port: 3306
+      database: "CitySwag"
+      username: "root"
+      password: ""
+      arguments: "?characterEncoding=utf8&useSSL=true"
+  # How long after the last right-click a stroke counts as finished. The game repeats a held click every
+  # 4 ticks, so keep this above 4. Raise it if strokes break up for players with an unstable connection.
+  release-ticks: 6
+  # Nexo external pack the clothing textures are written into.
+  pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
+  # Run from console after designs are added or removed. Changes within the delay share one reload.
+  # Set the delay to 0 to reload by hand instead.
+  pack-reload-command: "nexo reload pack"
+  pack-reload-delay-seconds: 60
+  max-name-length: 32
+  # Whether the designer receives one item when registering a design, even without the copy permission.
+  give-designer-first-copy: true
+  date-format: "dd MMM yyyy"
 
-database:
-  # sqlite or mysql
-  type: sqlite
-  sqlite:
-    file: cityswag.db
-  mysql:
-    host: localhost
-    port: 3306
-    database: cityswag
-    username: root
-    password: ""
-    params: "useSSL=false&allowPublicKeyRetrieval=true"
-
-nexo:
-  namespace: cityswag
-  external-pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
-  sync-command: "nexo reload pack"
-  # 0 disables automatic pack reloads; run /swag sync or rely on scheduled restarts.
-  auto-sync-interval-minutes: 0
-  auto-sync-only-if-dirty: true
-
-studio:
-  max-concurrent-drawers: 12
-  default-draft-slots: 5
-  max-draft-slots: 20
-  max-saved-colors: 18
-  max-undo-steps: 40
-  max-distance: 7.0
-  # Minimum fraction (0.0-1.0) of front+back UV pixels that must be painted before publishing.
-  minimum-uv-coverage: 0.25
-  mannequin-preview-enabled: true
-  mannequin-offset-blocks: 1.45
-
-moderation:
-  enabled: true
-  max-pending-queue: 60
-
-recipes:
-  # Total dye items required per garment, apportioned by painted pixel colors in CIE LAB space.
-  dye-count:
-    helmet: 8
-    chestplate: 8
-    leggings: 8
-    boots: 8
-  # Any color bucket covering at least this share of painted pixels is guaranteed >= 1 dye.
-  accent-guarantee-threshold: 0.05
-  require-leather-base: true
-  thread-string-cost: 4
-  raw-dye-quality: 60
-  colorfast-pigment-quality: 95
-  max-infusion-slots: 2
-
-tailoring:
-  vault-fee: 150.0
-  master-pattern-vault-fee: 400.0
-  master-copy-limit: 16
-  # Steam repair cost at a Loom to restore a garment to 100% Condition.
-  steam-repair-string-cost: 2
-  steam-repair-dye-cost: 1
-  custom-attributes:
-    enabled: false
-    helmet-armor: 2.0
-    chestplate-armor: 5.0
-    leggings-armor: 4.0
-    boots-armor: 2.0
-    toughness: 0.0
-
-factory:
-  # Rotatable horizontal layout: Input Barrel (-1,0,0) -> Loom (0,0,0) -> Output Barrel (1,0,0)
-  scan-interval-ticks: 20
-  processing-seconds: 45
-  calibrated-batches-per-run: 8
-  calibration-string-cost: 8
-  calibration-copper-cost: 4
-
-condition:
-  enabled: true
-  # Base hits absorbed per 1% Condition lost (Refined/Prime degrade up to 2x slower).
-  hits-per-point: 4
-  worn-threshold: 50
-  tattered-threshold: 15
-
-synergy:
-  # Wearing 4 pieces from the same Brand + Collection multiplies active infusion strengths.
-  full-collection-multiplier: 1.10
-
-branding:
-  default-brand: "Independent"
-  default-collection: "Core Line"
-  anti-tamper: true
-
-web-preview:
-  enabled: true
-  bind-host: "0.0.0.0"
-  port: 8765
-  public-base-url: "http://localhost:8765"
-  token-ttl-minutes: 60
-  cors-origin: "*"
-
-discord:
-  webhook-enabled: false
-  webhook-url: ""
+lang:
+  no-permission: "<red>You don't have permission to do that."
+  player-only: "<red>Only players can use this command."
+  syntax: "<red>Usage: %syntax%"
+  help:
+    - "<gold>CitySwag"
+    - "<yellow>/swag template <type><gray> - paint a piece of clothing"
+    - "<yellow>/swag make <name><gray> - register your painting as a design"
+    - "<yellow>/swag designs [designer]<gray> - make copies of designs"
+    - "<yellow>/swag staff [designer]<gray> - manage designs"
+  unknown-type: "<red>Choose one of: %types%"
+  painting: "<gray>Hold right-click to paint. Pick colors and tools on the right, then use <yellow>/swag make \\<name></yellow>."
+  no-space: "<red>Face an open space at least two blocks wide."
+  draft-saved: "<gray>Your painting is saved. Use <yellow>/swag template %type%</yellow> to carry on."
+  draft-failed: "<red>Your painting could not be loaded. Please tell staff."
+  no-drafts: "<red>Paint something first with /swag template."
+  name-too-long: "<red>Names can be at most %max% characters."
+  creating: "<gray>Registering your design..."
+  created: "<green>Registered <white>%name%</white>."
+  create-failed: "<red>That design could not be saved. Please tell staff."
+  pack-pending: "<gray>Its texture appears after the next resource pack reload."
+  inventory-full: "<red>Make room in your inventory first."
+  copied: "<green>Made a copy of <white>%name%</white>."
+  removed: "<yellow>Removed <white>%name%</white> by %designer%. Existing items turn into plain leather."
+  remove-failed: "<red>That design could not be removed."
+  no-designs: "<gray>There are no designs to show."
+  reloaded: "<green>CitySwag reloaded."
+  item-lore:
+    - "<gray>Designed by <white>%designer%"
+    - "<gray>Copied by <white>%copier%"
+    - "<dark_gray>%type% - designed %date%"
+    - "<dark_gray>ID %id%"
