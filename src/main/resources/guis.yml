@@ -1,37 +1,21 @@
-designsmenu:
-  title: "&8Clothing designs"
-  size: 54
+atelier:
+  title: "<dark_gray>Clothing Atelier"
+presets:
+  title: "<dark_gray>New Draft — Choose Starter"
+drafts:
+  title: "<dark_gray>My Clothing Drafts (%count%/%max%)"
+designs:
+  title: "<dark_gray>Clothing Catalog (Page %page%)"
   icon-lore:
-    - "&7Designed by &f%designer%"
-    - "&7%type% - %date%"
-    - "&8ID %id%"
-    - " "
-    - "&aClick &7to make a copy."
-  clickable-items:
-    previous:
-      material: ARROW
-      name: "&cPrevious"
-      slot: 48
-    next:
-      material: ARROW
-      name: "&aNext"
-      slot: 50
-staffmenu:
-  title: "&8Manage designs"
-  size: 54
+    - "<gray>Designed by <white>%designer%"
+    - "<gray>%type% · %date%"
+    - "<dark_gray>ID %id%"
+staff:
+  title: "<dark_gray>Staff — Manage Designs (Page %page%)"
   icon-lore:
-    - "&7Designed by &f%designer%"
-    - "&8%uuid%"
-    - "&7%type% - %date%"
-    - "&8ID %id%"
-    - " "
-    - "&cShift + right click &7to remove."
-  clickable-items:
-    previous:
-      material: ARROW
-      name: "&cPrevious"
-      slot: 48
-    next:
-      material: ARROW
-      name: "&aNext"
-      slot: 50
+    - "<gray>Designed by <white>%designer%"
+    - "<dark_gray>%uuid%"
+    - "<gray>%type% · %date%"
+    - "<dark_gray>ID %id%"
+    - ""
+    - "<red>Shift + Right-Click <gray>to revoke (reverts to leather)."

@@ -1,20 +1,28 @@
 name: ${project.name}
-main: com.olziedev.cityswag.CitySwag
+main: com.cityswag.CitySwag
 version: ${project.version}
 author: CityRPMC
 api-version: '26.2'
-description: Paint clothing in game and wear it.
-softdepend: [Nexo]
+description: Design, tailor, and manufacture custom clothing on CityRP.
+softdepend: [Nexo, Vault, CityCorp]
+commands:
+  swag:
+    description: CitySwag clothing studio and catalog commands.
+    aliases: [cityswag]
+    usage: /swag
 permissions:
-  cityswag.command.design:
-    description: Paint clothing and register new designs.
+  cityswag.design:
+    description: Open the Loom Atelier, manage drafts, paint clothing, and publish designs.
+    default: true
+  cityswag.command.template:
+    description: Open a floating painting studio anywhere without a Loom block.
     default: op
   cityswag.command.copy:
-    description: Browse designs and make copies of them.
+    description: Spawn free copies of designs from /swag designs (admin/testing).
     default: op
   cityswag.command.staff:
-    description: View all designs and remove them.
+    description: View all designs and revoke rule-breaking ones.
     default: op
   cityswag.command.reload:
-    description: Reload config.yml and guis.yml.
+    description: Reload CitySwag configuration files.
     default: op

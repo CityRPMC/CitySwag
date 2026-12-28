@@ -1,0 +1,145 @@
+package com.cityswag.commands;
+
+import com.cityswag.CitySwag;
+import com.cityswag.designs.Garment;
+import com.cityswag.utils.Configuration;
+import com.cityswag.utils.Text;
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+
+/**
+ * Native command router and tab-completer for /swag (/cityswag).
+ */
+public class SwagCommand implements CommandExecutor, TabCompleter {
+
+    private static final List<String> SUBS = List.of("drafts", "presets", "template", "paint", "make", "designs", "staff", "reload");
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0) {
+            Configuration.getConfig().getStringList("lang.help").forEach(line -> sender.sendMessage(Text.mini(line)));
+            return true;
+        }
+
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "reload" -> {
+                if (!sender.hasPermission("cityswag.command.reload")) {
+                    Text.send(sender, "no-permission");
+                    return true;
+                }
+                CitySwag.getInstance().reload();
+                Text.send(sender, "reloaded");
+            }
+            case "drafts" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                CitySwag.getMenuManager().openDrafts(player);
+            }
+            case "presets" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                CitySwag.getMenuManager().openPresets(player);
+            }
+            case "template", "paint" -> {
+                Player player = requirePlayer(sender, "cityswag.command.template");
+                if (player == null) return true;
+                if (args.length < 2) {
+                    CitySwag.getMenuManager().openPresets(player);
+                    return true;
+                }
+                Garment garment = Garment.fromId(args[1]);
+                if (garment == null) {
+                    String types = Arrays.stream(Garment.values()).map(Garment::id).collect(Collectors.joining(", "));
+                    Text.send(player, "unknown-type", "%types%", types);
+                    return true;
+                }
+                CitySwag.getPaintManager().openOrStartByType(player, garment, true);
+            }
+            case "make" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                String name = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
+                if (name.isEmpty()) {
+                    Text.send(player, "syntax", "%syntax%", "/swag make <name>");
+                    return true;
+                }
+                int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
+                if (name.length() > max) {
+                    Text.send(player, "name-too-long", "%max%", String.valueOf(max));
+                    return true;
+                }
+                CitySwag.getPaintManager().finish(player, name);
+            }
+            case "designs" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                String filter = args.length >= 2 ? args[1] : null;
+                CitySwag.getMenuManager().openDesigns(player, filter, 0);
+            }
+            case "staff" -> {
+                Player player = requirePlayer(sender, "cityswag.command.staff");
+                if (player == null) return true;
+                String filter = args.length >= 2 ? args[1] : null;
+                CitySwag.getMenuManager().openStaff(player, filter, 0);
+            }
+            default -> Configuration.getConfig().getStringList("lang.help")
+                    .forEach(line -> sender.sendMessage(Text.mini(line)));
+        }
+        return true;
+    }
+
+    private static Player requirePlayer(CommandSender sender, String permission) {
+        if (!(sender instanceof Player player)) {
+            Text.send(sender, "player-only");
+            return null;
+        }
+        if (permission != null && !player.hasPermission(permission)) {
+            Text.send(player, "no-permission");
+            return null;
+        }
+        return player;
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 1) {
+            String prefix = args[0].toLowerCase(Locale.ROOT);
+            return SUBS.stream()
+                    .filter(s -> s.startsWith(prefix))
+                    .filter(s -> hasSubPermission(sender, s))
+                    .toList();
+        }
+        if (args.length == 2) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            if ((sub.equals("template") || sub.equals("paint")) && sender.hasPermission("cityswag.command.template")) {
+                return Arrays.stream(Garment.values()).map(Garment::id)
+                        .filter(id -> id.startsWith(prefix)).toList();
+            }
+            if (sub.equals("designs") || (sub.equals("staff") && sender.hasPermission("cityswag.command.staff"))) {
+                return Bukkit.getOnlinePlayers().stream().map(Player::getName)
+                        .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+            }
+        }
+        return List.of();
+    }
+
+    private static boolean hasSubPermission(CommandSender sender, String sub) {
+        return switch (sub) {
+            case "template", "paint" -> sender.hasPermission("cityswag.command.template");
+            case "staff" -> sender.hasPermission("cityswag.command.staff");
+            case "reload" -> sender.hasPermission("cityswag.command.reload");
+            default -> sender.hasPermission("cityswag.design");
+        };
+    }
+}

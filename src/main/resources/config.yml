@@ -9,49 +9,73 @@ settings:
       username: "root"
       password: ""
       arguments: "?characterEncoding=utf8&useSSL=true"
-  # How long after the last right-click a stroke counts as finished. The game repeats a held click every
-  # 4 ticks, so keep this above 4. Raise it if strokes break up for players with an unstable connection.
+  # How long after the last right-click a stroke counts as finished. Minecraft repeats a held click every
+  # 4 ticks, so keep this above 4.
   release-ticks: 6
-  # Nexo external pack the clothing textures are written into.
+  # Draft slots per player (override with permission cityswag.drafts.<N> up to max-draft-slots).
+  default-draft-slots: 5
+  max-draft-slots: 20
+  # Maximum distance in blocks before an open floating studio auto-saves and closes.
+  studio-max-distance: 6.0
+  # Nexo external pack directory where clothing PNGs and equipment JSONs are written.
   pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
-  # Run from console after designs are added or removed. Changes within the delay share one reload.
-  # Set the delay to 0 to reload by hand instead.
+  # 0 disables automatic global Nexo reloads (recommended when using temp-pack-server).
   pack-reload-command: "nexo reload pack"
-  pack-reload-delay-seconds: 60
+  pack-reload-delay-seconds: 0
   max-name-length: 32
-  # Whether the designer receives one item when registering a design, even without the copy permission.
   give-designer-first-copy: true
   date-format: "dd MMM yyyy"
+
+  # Lightweight HTTP server hosting tiny (~5 KB) temporary per-player stacked resource packs
+  # for in-game "TEST FIT" previews (and unsynced designs before global Nexo pack reload).
+  temp-pack-server:
+    enabled: true
+    bind-host: "0.0.0.0"
+    port: 8765
+    public-url: "http://localhost:8765"
 
 lang:
   no-permission: "<red>You don't have permission to do that."
   player-only: "<red>Only players can use this command."
   syntax: "<red>Usage: %syntax%"
   help:
-    - "<gold>CitySwag"
-    - "<yellow>/swag template <type><gray> - paint a piece of clothing"
-    - "<yellow>/swag make <name><gray> - register your painting as a design"
-    - "<yellow>/swag designs [designer]<gray> - make copies of designs"
-    - "<yellow>/swag staff [designer]<gray> - manage designs"
+    - "<gold>CitySwag <dark_gray>— <gray>Sneak + Right-Click any <yellow>Loom</yellow> to open the Clothing Atelier."
+    - "<yellow>/swag drafts<gray> - view and manage your saved clothing drafts"
+    - "<yellow>/swag make <name><gray> - publish your open painting as a design"
+    - "<yellow>/swag designs [designer]<gray> - browse published clothing designs"
+    - "<yellow>/swag staff [designer]<gray> - moderate designs"
   unknown-type: "<red>Choose one of: %types%"
-  painting: "<gray>Hold right-click to paint. Pick colors and tools on the right, then use <yellow>/swag make \\<name></yellow>."
-  no-space: "<red>Face an open space at least two blocks wide."
-  draft-saved: "<gray>Your painting is saved. Use <yellow>/swag template %type%</yellow> to carry on."
-  draft-failed: "<red>Your painting could not be loaded. Please tell staff."
-  no-drafts: "<red>Paint something first with /swag template."
+  painting: "<gray>Studio open! <white>Left map:</white> live outfit & <yellow>TEST FIT</yellow> · <white>Center:</white> hold right-click to paint · <white>Right:</white> swatches & tools."
+  no-space: "<red>Need a 3-block wide clear space in front of you (or above the Loom) to open the 3-map studio."
+  draft-limit: "<red>You already have %max% saved drafts. Finish or delete one in My Drafts first."
+  draft-saved: "<gray>Saved draft <white>%name%</white> (<yellow>%type%</yellow>)."
+  draft-deleted: "<yellow>Deleted draft <white>%name%</white>."
+  draft-renamed: "<green>Renamed draft to <white>%name%</white>."
+  collection-updated: "<green>Set draft collection to <white>%collection%</white>."
+  draft-failed: "<red>Your draft could not be loaded. Please tell staff."
+  no-drafts: "<gray>You don't have any saved drafts yet. Sneak + Right-Click a Loom to start one."
+  loom-required: "<yellow>Stand within 5 blocks of a Loom (Sneak + Right-Click it) to open this draft on the canvas."
+  prompt-hex: "<aqua>Type a hex color in chat (e.g. <white>#FF5500</white>), or type <gray>cancel</gray>:"
+  invalid-hex: "<red>Invalid hex color. Use 6 hex digits like #E63946."
+  hex-picked: "<green>Selected custom color <white>%hex%</white>."
+  prompt-publish: "<aqua>Type a name in chat to publish this design (max %max% chars), or type <gray>cancel</gray>:"
+  prompt-rename: "<aqua>Type a new draft name in chat, or type <gray>cancel</gray>:"
+  prompt-collection: "<aqua>Type a collection name in chat (used to group matching 4-piece outfits), or type <gray>cancel</gray>:"
+  prompt-cancelled: "<gray>Cancelled."
+  testfit-disabled: "<red>Test Fit temporary pack server is disabled in config.yml."
+  testfit-pushed: "<gold>Test Fit loaded! <gray>Check the real Armor Stand beside your board. Click TEST FIT again after edits to refresh."
   name-too-long: "<red>Names can be at most %max% characters."
-  creating: "<gray>Registering your design..."
-  created: "<green>Registered <white>%name%</white>."
+  creating: "<gray>Publishing your design..."
+  created: "<green>Published <white>%name%</white>."
   create-failed: "<red>That design could not be saved. Please tell staff."
-  pack-pending: "<gray>Its texture appears after the next resource pack reload."
+  pack-pending: "<gray>Staged to Nexo. Its global texture will sync on the next pack reload."
   inventory-full: "<red>Make room in your inventory first."
   copied: "<green>Made a copy of <white>%name%</white>."
-  removed: "<yellow>Removed <white>%name%</white> by %designer%. Existing items turn into plain leather."
+  removed: "<yellow>Removed <white>%name%</white> by %designer%. Existing items revert to plain leather."
   remove-failed: "<red>That design could not be removed."
   no-designs: "<gray>There are no designs to show."
-  reloaded: "<green>CitySwag reloaded."
+  reloaded: "<green>CitySwag configuration reloaded."
   item-lore:
     - "<gray>Designed by <white>%designer%"
-    - "<gray>Copied by <white>%copier%"
-    - "<dark_gray>%type% - designed %date%"
+    - "<dark_gray>%type% · %date%"
     - "<dark_gray>ID %id%"
