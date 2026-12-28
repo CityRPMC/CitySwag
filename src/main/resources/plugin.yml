@@ -13,7 +13,7 @@ commands:
 permissions:
   cityswag.design:
     description: Open the Loom Atelier, manage drafts, paint clothing, and publish designs.
-    default: true
+    default: op
   cityswag.command.template:
     description: Open a floating painting studio anywhere without a Loom block.
     default: op
