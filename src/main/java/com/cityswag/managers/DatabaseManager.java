@@ -16,11 +16,13 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 
 /**
- * Thread-safe SQLite / MySQL persistence with in-memory caches for live designs and multi-slot player drafts.
+ * Thread-safe SQLite / MySQL persistence with in-memory caches for live designs,
+ * Lookbook upvotes, and multi-slot player drafts.
  */
 public class DatabaseManager extends Manager {
 
     private final Map<String, Design> designs = new ConcurrentHashMap<>();
+    private final Map<String, Set<UUID>> votesByDesign = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, Draft>> draftsByPlayer = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Connection connection;
@@ -31,27 +33,60 @@ public class DatabaseManager extends Manager {
 
     @Override
     public void setup() throws Exception {
-        try (Statement statement = this.getConnection().createStatement()) {
-            statement.execute("CREATE TABLE IF NOT EXISTS cityswag_designs("
+        try (Statement st = this.getConnection().createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_designs("
                     + "id VARCHAR(64) PRIMARY KEY, name VARCHAR(255), type VARCHAR(16), "
-                    + "designer_uuid VARCHAR(36), designer_name VARCHAR(32), dominant_rgb INT DEFAULT 10511680, "
-                    + "created_at BIGINT, removed_at BIGINT, removed_by VARCHAR(32))");
-            try {
-                statement.execute("ALTER TABLE cityswag_designs ADD COLUMN dominant_rgb INT DEFAULT 10511680");
-            } catch (SQLException ignored) {}
+                    + "designer_uuid VARCHAR(36), designer_name VARCHAR(32), "
+                    + "brand_name VARCHAR(64) DEFAULT 'Independent', corp_id BIGINT DEFAULT 0, "
+                    + "collection VARCHAR(64) DEFAULT 'Core', max_editions INT DEFAULT 0, "
+                    + "minted_count INT DEFAULT 0, synced_to_nexo INT DEFAULT 0, upvotes INT DEFAULT 0, "
+                    + "dominant_rgb INT DEFAULT 10511680, created_at BIGINT, removed_at BIGINT, removed_by VARCHAR(32))");
 
-            statement.execute("CREATE TABLE IF NOT EXISTS cityswag_drafts_v2("
+            // Seamless schema migrations for Phase 1 -> Phase 2 databases
+            addColumnIfMissing(st, "cityswag_designs", "dominant_rgb INT DEFAULT 10511680");
+            addColumnIfMissing(st, "cityswag_designs", "brand_name VARCHAR(64) DEFAULT 'Independent'");
+            addColumnIfMissing(st, "cityswag_designs", "corp_id BIGINT DEFAULT 0");
+            addColumnIfMissing(st, "cityswag_designs", "collection VARCHAR(64) DEFAULT 'Core'");
+            addColumnIfMissing(st, "cityswag_designs", "max_editions INT DEFAULT 0");
+            addColumnIfMissing(st, "cityswag_designs", "minted_count INT DEFAULT 0");
+            addColumnIfMissing(st, "cityswag_designs", "synced_to_nexo INT DEFAULT 0");
+            addColumnIfMissing(st, "cityswag_designs", "upvotes INT DEFAULT 0");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_votes("
+                    + "design_id VARCHAR(64), voter_uuid VARCHAR(36), created_at BIGINT, "
+                    + "PRIMARY KEY (design_id, voter_uuid))");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_drafts_v2("
                     + "id VARCHAR(36) PRIMARY KEY, player_uuid VARCHAR(36), name VARCHAR(64), "
                     + "collection VARCHAR(64), type VARCHAR(16), pixels BLOB, edited_at BIGINT)");
 
-            try (ResultSet rs = statement.executeQuery("SELECT * FROM cityswag_designs")) {
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_votes")) {
                 while (rs.next()) {
+                    String designId = rs.getString("design_id");
+                    UUID voter = UUID.fromString(rs.getString("voter_uuid"));
+                    votesByDesign.computeIfAbsent(designId, k -> ConcurrentHashMap.newKeySet()).add(voter);
+                }
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_designs")) {
+                while (rs.next()) {
+                    String id = rs.getString("id");
+                    String brand = rs.getString("brand_name");
+                    String col = rs.getString("collection");
+                    int voteCount = votesByDesign.getOrDefault(id, Set.of()).size();
                     Design design = new Design(
-                            rs.getString("id"),
+                            id,
                             rs.getString("name"),
                             Garment.valueOf(rs.getString("type")),
                             UUID.fromString(rs.getString("designer_uuid")),
                             rs.getString("designer_name"),
+                            (brand == null || brand.isBlank()) ? "Independent" : brand,
+                            rs.getLong("corp_id"),
+                            (col == null || col.isBlank()) ? "Core" : col,
+                            rs.getInt("max_editions"),
+                            rs.getInt("minted_count"),
+                            rs.getInt("synced_to_nexo") != 0,
+                            voteCount,
                             rs.getInt("dominant_rgb"),
                             rs.getLong("created_at"),
                             rs.getLong("removed_at"),
@@ -61,7 +96,7 @@ public class DatabaseManager extends Manager {
                 }
             }
 
-            try (ResultSet rs = statement.executeQuery("SELECT * FROM cityswag_drafts_v2")) {
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_drafts_v2")) {
                 while (rs.next()) {
                     Garment garment = Garment.valueOf(rs.getString("type"));
                     UUID owner = UUID.fromString(rs.getString("player_uuid"));
@@ -78,6 +113,12 @@ public class DatabaseManager extends Manager {
                 }
             }
         }
+    }
+
+    private static void addColumnIfMissing(Statement st, String table, String columnDef) {
+        try {
+            st.execute("ALTER TABLE " + table + " ADD COLUMN " + columnDef);
+        } catch (SQLException ignored) {}
     }
 
     public Connection getConnection() throws Exception {
@@ -104,26 +145,110 @@ public class DatabaseManager extends Manager {
         return live;
     }
 
+    /** Live designs not yet synced into the global Nexo resource pack. */
+    public List<Design> getUnsyncedDesigns() {
+        List<Design> list = new ArrayList<>();
+        for (Design d : designs.values()) {
+            if (!d.isRemoved() && !d.isSyncedToNexo()) list.add(d);
+        }
+        return list;
+    }
+
+    public int countActiveBySoloPlayer(UUID designerUuid) {
+        int count = 0;
+        for (Design d : designs.values()) {
+            if (!d.isRemoved() && d.getCorpId() == 0 && d.getDesignerUuid().equals(designerUuid)) count++;
+        }
+        return count;
+    }
+
+    public int countActiveByCorp(long corpId) {
+        int count = 0;
+        for (Design d : designs.values()) {
+            if (!d.isRemoved() && d.getCorpId() == corpId) count++;
+        }
+        return count;
+    }
+
     public Design getDesign(String id) {
         return id == null ? null : designs.get(id);
     }
 
     public void addDesign(Design design, Consumer<Boolean> done) {
-        this.execute("INSERT INTO cityswag_designs(id, name, type, designer_uuid, designer_name, dominant_rgb, created_at, removed_at, removed_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", st -> {
+        this.execute("INSERT INTO cityswag_designs("
+                + "id, name, type, designer_uuid, designer_name, brand_name, corp_id, collection, "
+                + "max_editions, minted_count, synced_to_nexo, upvotes, dominant_rgb, created_at, removed_at, removed_by) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", st -> {
             st.setString(1, design.getId());
             st.setString(2, design.getName());
             st.setString(3, design.getType().name());
             st.setString(4, design.getDesignerUuid().toString());
             st.setString(5, design.getDesignerName());
-            st.setInt(6, design.getDominantRgb());
-            st.setLong(7, design.getCreatedAt());
-            st.setLong(8, design.getRemovedAt());
-            st.setString(9, design.getRemovedBy());
+            st.setString(6, design.getBrandName());
+            st.setLong(7, design.getCorpId());
+            st.setString(8, design.getCollection());
+            st.setInt(9, design.getMaxEditions());
+            st.setInt(10, design.getMintedCount());
+            st.setInt(11, design.isSyncedToNexo() ? 1 : 0);
+            st.setInt(12, design.getUpvotes());
+            st.setInt(13, design.getDominantRgb());
+            st.setLong(14, design.getCreatedAt());
+            st.setLong(15, design.getRemovedAt());
+            st.setString(16, design.getRemovedBy());
         }, saved -> {
             if (saved) designs.put(design.getId(), design);
             done.accept(saved);
         });
+    }
+
+    public void incrementMintedCount(Design design) {
+        int next = design.getMintedCount() + 1;
+        design.setMintedCount(next);
+        this.execute("UPDATE cityswag_designs SET minted_count = ? WHERE id = ?", st -> {
+            st.setInt(1, next);
+            st.setString(2, design.getId());
+        }, saved -> {});
+    }
+
+    public void markAllLiveDesignsSynced() {
+        for (Design d : designs.values()) {
+            if (!d.isRemoved()) d.setSyncedToNexo(true);
+        }
+        this.execute("UPDATE cityswag_designs SET synced_to_nexo = 1 WHERE removed_at = 0", st -> {}, saved -> {});
+    }
+
+    public boolean hasUpvoted(String designId, UUID voterUuid) {
+        Set<UUID> set = votesByDesign.get(designId);
+        return set != null && set.contains(voterUuid);
+    }
+
+    /** Toggles a player's upvote on a design and returns true if now upvoted, false if un-upvoted. */
+    public boolean toggleUpvote(Design design, UUID voterUuid) {
+        Set<UUID> set = votesByDesign.computeIfAbsent(design.getId(), k -> ConcurrentHashMap.newKeySet());
+        boolean added = set.add(voterUuid);
+        if (!added) {
+            set.remove(voterUuid);
+        }
+        int newTotal = set.size();
+        design.setUpvotes(newTotal);
+
+        if (added) {
+            this.execute("REPLACE INTO cityswag_votes(design_id, voter_uuid, created_at) VALUES (?, ?, ?)", st -> {
+                st.setString(1, design.getId());
+                st.setString(2, voterUuid.toString());
+                st.setLong(3, System.currentTimeMillis());
+            }, saved -> {});
+        } else {
+            this.execute("DELETE FROM cityswag_votes WHERE design_id = ? AND voter_uuid = ?", st -> {
+                st.setString(1, design.getId());
+                st.setString(2, voterUuid.toString());
+            }, saved -> {});
+        }
+        this.execute("UPDATE cityswag_designs SET upvotes = ? WHERE id = ?", st -> {
+            st.setInt(1, newTotal);
+            st.setString(2, design.getId());
+        }, saved -> {});
+        return added;
     }
 
     public void removeDesign(Design design, String staff) {

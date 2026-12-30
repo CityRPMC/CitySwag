@@ -5,6 +5,7 @@ import com.cityswag.designs.Design;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.Preset;
+import com.cityswag.designs.PublishForm;
 import com.cityswag.painting.Board;
 import com.cityswag.painting.Brush;
 import com.cityswag.painting.PaintSession;
@@ -51,16 +52,26 @@ import java.util.logging.Level;
 
 /**
  * Manages Loom Atelier interactions, multi-slot clothing drafts, 3-map studio sessions,
- * recycled MapView ID pooling, and chat prompts (#HEX, Publish, Rename, Collection).
+ * Publish Blueprint setup forms, recycled MapView ID pooling, and RoseChat-safe chat prompts.
  */
 public class PaintManager extends Manager implements Listener {
 
-    private enum PromptType { HEX_COLOR, PUBLISH_NAME, RENAME_DRAFT, SET_COLLECTION }
-    private record ChatPrompt(PromptType type, String draftId) {}
+    private enum PromptType {
+        HEX_COLOR,
+        RENAME_DRAFT,
+        SET_COLLECTION,
+        PUBLISH_NAME,
+        PUBLISH_COLLECTION,
+        PUBLISH_EDITIONS,
+        LOOKBOOK_FILTER
+    }
+
+    private record ChatPrompt(PromptType type, String draftId, boolean sortByVotes) {}
     public record StudioPlacement(Location leftBlock, BlockFace facing) {}
     public record OutfitLayer(Garment slot, String sourceKey, String label, String subtitle, int dominantRgb, int[] pixels) {}
 
     private final Map<UUID, PaintSession> sessions = new HashMap<>();
+    private final Map<UUID, PublishForm> publishForms = new ConcurrentHashMap<>();
     private final Map<UUID, Location> activeLooms = new ConcurrentHashMap<>();
     private final Map<UUID, ChatPrompt> prompts = new ConcurrentHashMap<>();
     private final Deque<Integer> freeMaps = new ArrayDeque<>();
@@ -88,6 +99,10 @@ public class PaintManager extends Manager implements Listener {
         return sessions.get(playerUuid);
     }
 
+    public PublishForm getPublishForm(UUID playerUuid) {
+        return publishForms.get(playerUuid);
+    }
+
     public int getMaxDraftSlots(Player player) {
         int base = Configuration.getConfig().getInt("settings.default-draft-slots", 5);
         int cap = Configuration.getConfig().getInt("settings.max-draft-slots", 20);
@@ -109,7 +124,6 @@ public class PaintManager extends Manager implements Listener {
                 && loc.getBlock().getType() == Material.LOOM) {
             return loc.getBlock();
         }
-        // Scan 4-block radius around player if they opened /swag drafts directly next to a Loom
         Block center = player.getLocation().getBlock();
         for (int dy = -2; dy <= 2; dy++) {
             for (int dx = -4; dx <= 4; dx++) {
@@ -165,7 +179,6 @@ public class PaintManager extends Manager implements Listener {
         openDraftAt(player, draft, placement);
     }
 
-    /** Staff/command helper: opens newest draft of this garment type or creates its default preset. */
     public void openOrStartByType(Player player, Garment garment, boolean allowFloatingWithoutLoom) {
         Optional<Draft> latest = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId()).stream()
                 .filter(d -> d.getGarment() == garment)
@@ -205,7 +218,6 @@ public class PaintManager extends Manager implements Listener {
         Text.send(player, "painting");
     }
 
-    /** Finds a clear 3-block horizontal span ([Preview] [Canvas] [Palette]) above the Loom or in front of the player. */
     public StudioPlacement findPlacement(Player player, Block loom) {
         if (loom != null) {
             BlockFace facing = cardinalFacingFrom(loom.getLocation().add(0.5, 0.5, 0.5), player.getLocation());
@@ -259,13 +271,11 @@ public class PaintManager extends Manager implements Listener {
         return face == BlockFace.NORTH || face == BlockFace.SOUTH || face == BlockFace.EAST || face == BlockFace.WEST;
     }
 
-    /** Lists all saved drafts, currently worn piece, and published designs available to preview in a slot. */
     public List<OutfitLayer> listAvailableLayers(Player player, Garment slot) {
         List<OutfitLayer> result = new ArrayList<>();
         Set<String> seenDesignIds = new HashSet<>();
         NamespacedKey idKey = new NamespacedKey(plugin, "design_id");
 
-        // 1. Currently equipped CitySwag armor in that slot (even if designed by another player)
         ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
         if (worn != null && worn.hasItemMeta()) {
             String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
@@ -280,7 +290,6 @@ public class PaintManager extends Manager implements Listener {
             }
         }
 
-        // 2. All saved drafts by this player for this slot
         for (Draft d : CitySwag.getDatabaseManager().getDrafts(player.getUniqueId())) {
             if (d.getGarment() != slot) continue;
             result.add(new OutfitLayer(slot, "draft:" + d.getId(), d.getName(),
@@ -288,20 +297,18 @@ public class PaintManager extends Manager implements Listener {
                     d.getPainting().rawPixels().clone()));
         }
 
-        // 3. Published designs by this player for this slot
         for (Design d : CitySwag.getDatabaseManager().getDesigns()) {
             if (d.getType() != slot || !d.getDesignerUuid().equals(player.getUniqueId())) continue;
             if (!seenDesignIds.add(d.getId())) continue;
             int[] px = CitySwag.getDesignManager().readDesignPixels(d);
             if (px != null) {
                 result.add(new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
-                        "Published Design", d.getDominantRgb(), px));
+                        "Published · " + d.getBrandName(), d.getDominantRgb(), px));
             }
         }
         return result;
     }
 
-    /** Resolves default outfit layers (currently worn -> same-collection draft -> newest draft -> newest own design). */
     public Map<Garment, OutfitLayer> resolveDefaultOutfit(Player player, Draft activeDraft) {
         Map<Garment, OutfitLayer> map = new EnumMap<>(Garment.class);
         NamespacedKey idKey = new NamespacedKey(plugin, "design_id");
@@ -309,7 +316,6 @@ public class PaintManager extends Manager implements Listener {
         for (Garment slot : Garment.values()) {
             if (slot == activeDraft.getGarment()) continue;
 
-            // 1. Currently equipped armor item
             ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
             if (worn != null && worn.hasItemMeta()) {
                 String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
@@ -324,7 +330,6 @@ public class PaintManager extends Manager implements Listener {
                 }
             }
 
-            // 2. Same-collection saved draft, else newest saved draft of that slot
             List<Draft> playerDrafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
             Optional<Draft> pickedDraft = playerDrafts.stream()
                     .filter(d -> d.getGarment() == slot && d.getCollection().equalsIgnoreCase(activeDraft.getCollection()))
@@ -338,13 +343,12 @@ public class PaintManager extends Manager implements Listener {
                 continue;
             }
 
-            // 3. Newest published design by this player for that slot
             for (Design d : CitySwag.getDatabaseManager().getDesigns()) {
                 if (d.getType() == slot && d.getDesignerUuid().equals(player.getUniqueId())) {
                     int[] px = CitySwag.getDesignManager().readDesignPixels(d);
                     if (px != null) {
                         map.put(slot, new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
-                                "Published Design", d.getDominantRgb(), px));
+                                "Published · " + d.getBrandName(), d.getDominantRgb(), px));
                         break;
                     }
                 }
@@ -353,34 +357,86 @@ public class PaintManager extends Manager implements Listener {
         return map;
     }
 
-    /** Publishes the open painting (or newest saved draft) as a registered design. */
-    public void finish(Player player, String name) {
+    /** Opens the Phase 2 Publish Blueprint menu for the active studio painting (or newest saved draft). */
+    public void beginPublishFlow(Player player, String optionalInitialName) {
+        PaintSession session = sessions.get(player.getUniqueId());
+        Draft draft;
+        if (session != null) {
+            session.getBrush().release();
+            draft = session.getDraft();
+            CitySwag.getDatabaseManager().saveDraft(draft);
+        } else {
+            List<Draft> drafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
+            if (drafts.isEmpty()) {
+                Text.send(player, "no-drafts");
+                return;
+            }
+            draft = drafts.getFirst();
+        }
+
+        PublishForm form = publishForms.get(player.getUniqueId());
+        if (form == null || !form.getDraft().getId().equals(draft.getId())) {
+            form = new PublishForm(draft, optionalInitialName);
+            publishForms.put(player.getUniqueId(), form);
+        } else if (optionalInitialName != null && !optionalInitialName.isBlank()) {
+            form.setName(optionalInitialName.trim());
+        }
+        CitySwag.getMenuManager().openPublish(player, form);
+    }
+
+    /** Called by MenuManager when Confirm & Publish succeeds: closes any open studio session without re-saving deleted draft. */
+    public void completePublish(Player player) {
+        publishForms.remove(player.getUniqueId());
         PaintSession session = sessions.get(player.getUniqueId());
         if (session != null) {
-            Draft draft = session.getDraft();
             closeSession(session, false);
-            CitySwag.getDesignManager().create(player, name, draft.getPainting(), draft.getId());
-            return;
         }
-        List<Draft> drafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
-        if (drafts.isEmpty()) {
-            Text.send(player, "no-drafts");
-            return;
-        }
-        Draft newest = drafts.getFirst();
-        CitySwag.getDesignManager().create(player, name, newest.getPainting(), newest.getId());
     }
+
+    // ---- Prompt Helpers ----
 
     public void promptRenameDraft(Player player, Draft draft) {
         player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.RENAME_DRAFT, draft.getId()));
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.RENAME_DRAFT, draft.getId(), false));
         Text.send(player, "prompt-rename");
     }
 
     public void promptDraftCollection(Player player, Draft draft) {
         player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.SET_COLLECTION, draft.getId()));
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.SET_COLLECTION, draft.getId(), false));
         Text.send(player, "prompt-collection");
+    }
+
+    public void promptPublishName(Player player) {
+        PaintSession s = sessions.get(player.getUniqueId());
+        if (s != null) s.setAwaitingChatPrompt(true);
+        player.closeInventory();
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_NAME, null, false));
+        int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
+        Text.send(player, "prompt-publish", "%max%", String.valueOf(max));
+    }
+
+    public void promptPublishCollection(Player player) {
+        PaintSession s = sessions.get(player.getUniqueId());
+        if (s != null) s.setAwaitingChatPrompt(true);
+        player.closeInventory();
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_COLLECTION, null, false));
+        Text.send(player, "prompt-collection");
+    }
+
+    public void promptPublishEditions(Player player) {
+        PaintSession s = sessions.get(player.getUniqueId());
+        if (s != null) s.setAwaitingChatPrompt(true);
+        player.closeInventory();
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_EDITIONS, null, false));
+        int maxCap = Configuration.getConfig().getInt("settings.publishing.max-limited-editions", 500);
+        Text.send(player, "prompt-editions", "%max%", String.valueOf(maxCap));
+    }
+
+    public void promptLookbookFilter(Player player, boolean sortByVotes) {
+        player.closeInventory();
+        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.LOOKBOOK_FILTER, null, sortByVotes));
+        Text.send(player, "prompt-filter");
     }
 
     private void tick() {
@@ -410,26 +466,23 @@ public class PaintManager extends Manager implements Listener {
             }
             case PROMPT_HEX -> {
                 session.setAwaitingChatPrompt(true);
-                prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.HEX_COLOR, session.getDraft().getId()));
+                prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.HEX_COLOR, session.getDraft().getId(), false));
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.3f);
                 Text.send(player, "prompt-hex");
             }
             case PUBLISH -> {
-                session.setAwaitingChatPrompt(true);
-                prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_NAME, session.getDraft().getId()));
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
-                int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
-                Text.send(player, "prompt-publish", "%max%", String.valueOf(max));
+                beginPublishFlow(player, null);
             }
             default -> {}
         }
     }
 
-    private void closeSession(PaintSession session, boolean saveIfChanged) {
+    private void closeSession(PaintSession session, boolean saveDraft) {
         if (!sessions.remove(session.getPlayer().getUniqueId(), session)) return;
         session.close();
         session.getMaps().forEach(map -> freeMaps.add(map.getId()));
-        if (saveIfChanged) {
+        if (saveDraft) {
             CitySwag.getDatabaseManager().saveDraft(session.getDraft());
         }
     }
@@ -473,7 +526,6 @@ public class PaintManager extends Manager implements Listener {
             return;
         }
 
-        // Sneak + Right-Click on any LOOM opens the CitySwag Clothing Atelier (normal Right-Click stays vanilla!)
         if (event.getHand() == EquipmentSlot.HAND
                 && event.getAction() == Action.RIGHT_CLICK_BLOCK
                 && player.isSneaking()
@@ -492,11 +544,8 @@ public class PaintManager extends Manager implements Listener {
         }
     }
 
-    /**
-     * Intercepts legacy AsyncPlayerChatEvent at LOWEST priority BEFORE RoseChat / DiscordSRV (which run at HIGH
-     * with ignoreCancelled = true). Paper fires AsyncPlayerChatEvent prior to AsyncChatEvent whenever any plugin
-     * on the server listens to AsyncPlayerChatEvent.
-     */
+    // ---- RoseChat-Safe Chat Prompt Interception ----
+
     @EventHandler(priority = EventPriority.LOWEST)
     @SuppressWarnings("deprecation")
     public void onLegacyChatPrompt(AsyncPlayerChatEvent event) {
@@ -509,7 +558,6 @@ public class PaintManager extends Manager implements Listener {
         consumeChatPrompt(player, prompt, event.getMessage().trim());
     }
 
-    /** Fallback for pure Paper servers with zero legacy AsyncPlayerChatEvent listeners installed. */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onModernChatPrompt(AsyncChatEvent event) {
         Player player = event.getPlayer();
@@ -529,6 +577,12 @@ public class PaintManager extends Manager implements Listener {
             if (msg.equalsIgnoreCase("cancel")) {
                 if (session != null) session.setAwaitingChatPrompt(false);
                 Text.send(player, "prompt-cancelled");
+                PublishForm form = publishForms.get(player.getUniqueId());
+                if (form != null && (prompt.type() == PromptType.PUBLISH_NAME
+                        || prompt.type() == PromptType.PUBLISH_COLLECTION
+                        || prompt.type() == PromptType.PUBLISH_EDITIONS)) {
+                    CitySwag.getMenuManager().openPublish(player, form);
+                }
                 return;
             }
 
@@ -536,7 +590,6 @@ public class PaintManager extends Manager implements Listener {
                 case HEX_COLOR -> {
                     Integer argb = Text.parseHexArgb(msg);
                     if (argb == null) {
-                        // Keep prompt active so a follow-up correction doesn't leak into public chat
                         prompts.put(player.getUniqueId(), prompt);
                         Text.send(player, "invalid-hex");
                         return;
@@ -556,7 +609,39 @@ public class PaintManager extends Manager implements Listener {
                         return;
                     }
                     if (session != null) session.setAwaitingChatPrompt(false);
-                    finish(player, msg);
+                    PublishForm form = publishForms.get(player.getUniqueId());
+                    if (form != null) {
+                        form.setName(msg);
+                        CitySwag.getMenuManager().openPublish(player, form);
+                    }
+                }
+                case PUBLISH_COLLECTION -> {
+                    if (session != null) session.setAwaitingChatPrompt(false);
+                    PublishForm form = publishForms.get(player.getUniqueId());
+                    if (form != null && !msg.isEmpty()) {
+                        form.setCollection(msg.length() > 24 ? msg.substring(0, 24) : msg);
+                        CitySwag.getMenuManager().openPublish(player, form);
+                    }
+                }
+                case PUBLISH_EDITIONS -> {
+                    int maxCap = Configuration.getConfig().getInt("settings.publishing.max-limited-editions", 500);
+                    int parsed;
+                    try {
+                        parsed = Integer.parseInt(msg);
+                    } catch (NumberFormatException ex) {
+                        parsed = -1;
+                    }
+                    if (parsed < 0 || parsed > maxCap) {
+                        prompts.put(player.getUniqueId(), prompt);
+                        Text.send(player, "invalid-editions", "%max%", String.valueOf(maxCap));
+                        return;
+                    }
+                    if (session != null) session.setAwaitingChatPrompt(false);
+                    PublishForm form = publishForms.get(player.getUniqueId());
+                    if (form != null) {
+                        form.setMaxEditions(parsed);
+                        CitySwag.getMenuManager().openPublish(player, form);
+                    }
                 }
                 case RENAME_DRAFT -> {
                     if (session != null) session.setAwaitingChatPrompt(false);
@@ -578,6 +663,10 @@ public class PaintManager extends Manager implements Listener {
                         Text.send(player, "collection-updated", "%collection%", d.getCollection());
                         CitySwag.getMenuManager().openDrafts(player);
                     }
+                }
+                case LOOKBOOK_FILTER -> {
+                    String filter = msg.equalsIgnoreCase("all") ? null : msg;
+                    CitySwag.getMenuManager().openLookbook(player, filter, prompt.sortByVotes(), 0);
                 }
             }
         });
@@ -603,6 +692,7 @@ public class PaintManager extends Manager implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         prompts.remove(uuid);
+        publishForms.remove(uuid);
         activeLooms.remove(uuid);
         PaintSession session = sessions.get(uuid);
         if (session != null) closeSession(session, true);
@@ -612,6 +702,7 @@ public class PaintManager extends Manager implements Listener {
     public void close() {
         List.copyOf(sessions.values()).forEach(s -> closeSession(s, true));
         prompts.clear();
+        publishForms.clear();
         activeLooms.clear();
     }
 }

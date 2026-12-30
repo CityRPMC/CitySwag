@@ -12,16 +12,22 @@ commands:
     usage: /swag
 permissions:
   cityswag.design:
-    description: Open the Loom Atelier, manage drafts, paint clothing, and publish designs.
+    description: Open the Loom Atelier, manage drafts, paint clothing, publish designs, and browse the Lookbook.
     default: op
+  cityswag.bypass.limits:
+    description: Bypass minimum UV coverage, publish cooldowns, design count caps, and registration fees.
+    default: false
   cityswag.command.template:
     description: Open a floating painting studio anywhere without a Loom block.
     default: op
   cityswag.command.copy:
-    description: Spawn free copies of designs from /swag designs (admin/testing).
+    description: Mint free admin test copies from /swag lookbook.
     default: op
   cityswag.command.staff:
     description: View all designs and revoke rule-breaking ones.
+    default: op
+  cityswag.command.sync:
+    description: Trigger a global Nexo resource pack sync (/swag sync).
     default: op
   cityswag.command.reload:
     description: Reload CitySwag configuration files.

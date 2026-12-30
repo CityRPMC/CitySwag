@@ -6,18 +6,16 @@ drafts:
   title: "<dark_gray>My Clothing Drafts (%count%/%max%)"
 layers:
   title: "<dark_gray>Preview Outfit Layers"
-designs:
-  title: "<dark_gray>Clothing Catalog (Page %page%)"
-  icon-lore:
-    - "<gray>Designed by <white>%designer%"
-    - "<gray>%type% · %date%"
-    - "<dark_gray>ID %id%"
+publish:
+  title: "<dark_gray>Publish Clothing Design"
+lookbook:
+  title: "<dark_gray>Lookbook · Page %page%"
 staff:
   title: "<dark_gray>Staff — Manage Designs (Page %page%)"
   icon-lore:
+    - "<gold>%brand% <dark_gray>· <aqua>%collection%"
     - "<gray>Designed by <white>%designer%"
     - "<dark_gray>%uuid%"
-    - "<gray>%type% · %date%"
-    - "<dark_gray>ID %id%"
+    - "<gray>%type% · %date% · ID %id%"
     - ""
     - "<red>Shift + Right-Click <gray>to revoke (reverts to leather)."

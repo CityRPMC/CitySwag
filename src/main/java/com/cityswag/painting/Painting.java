@@ -215,4 +215,19 @@ public class Painting {
         }
         return bestRgb;
     }
+
+    /** Fraction (0.0 .. 1.0) of texels across this garment's wearable UV panels that are painted opaque. */
+    public double uvCoverage() {
+        int total = 0;
+        int painted = 0;
+        for (Garment.Panel p : garment.panels) {
+            total += p.w() * p.h();
+            for (int ty = 0; ty < p.h(); ty++) {
+                for (int tx = 0; tx < p.w(); tx++) {
+                    if ((pixels[index(p, tx, ty)] >>> 24) >= 128) painted++;
+                }
+            }
+        }
+        return total == 0 ? 0.0 : (double) painted / total;
+    }
 }

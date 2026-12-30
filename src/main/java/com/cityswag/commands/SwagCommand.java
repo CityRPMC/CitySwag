@@ -21,7 +21,10 @@ import java.util.stream.Collectors;
  */
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBS = List.of("drafts", "layers", "presets", "template", "paint", "make", "designs", "staff", "reload");
+    private static final List<String> SUBS = List.of(
+            "drafts", "layers", "presets", "template", "paint",
+            "make", "lookbook", "designs", "staff", "sync", "reload"
+    );
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
@@ -38,7 +41,15 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                     return true;
                 }
                 CitySwag.getInstance().reload();
+                CitySwag.getDesignManager().refreshUnsyncedBundle();
                 Text.send(sender, "reloaded");
+            }
+            case "sync" -> {
+                if (!sender.hasPermission("cityswag.command.sync")) {
+                    Text.send(sender, "no-permission");
+                    return true;
+                }
+                CitySwag.getDesignManager().syncGlobalPack(sender);
             }
             case "drafts" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
@@ -75,31 +86,35 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 }
                 CitySwag.getPaintManager().openOrStartByType(player, garment, true);
             }
-            case "make" -> {
+            case "make", "publish" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null) return true;
-                String name = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
-                if (name.isEmpty()) {
-                    Text.send(player, "syntax", "%syntax%", "/swag make <name>");
-                    return true;
+                String initialName = args.length > 1
+                        ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim()
+                        : null;
+                if (initialName != null) {
+                    int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
+                    if (initialName.length() > max) {
+                        Text.send(player, "name-too-long", "%max%", String.valueOf(max));
+                        return true;
+                    }
                 }
-                int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
-                if (name.length() > max) {
-                    Text.send(player, "name-too-long", "%max%", String.valueOf(max));
-                    return true;
-                }
-                CitySwag.getPaintManager().finish(player, name);
+                CitySwag.getPaintManager().beginPublishFlow(player, initialName);
             }
-            case "designs" -> {
+            case "designs", "lookbook" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null) return true;
-                String filter = args.length >= 2 ? args[1] : null;
-                CitySwag.getMenuManager().openDesigns(player, filter, 0);
+                String filter = args.length >= 2
+                        ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim()
+                        : null;
+                CitySwag.getMenuManager().openLookbook(player, filter, false, 0);
             }
             case "staff" -> {
                 Player player = requirePlayer(sender, "cityswag.command.staff");
                 if (player == null) return true;
-                String filter = args.length >= 2 ? args[1] : null;
+                String filter = args.length >= 2
+                        ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim()
+                        : null;
                 CitySwag.getMenuManager().openStaff(player, filter, 0);
             }
             default -> Configuration.getConfig().getStringList("lang.help")
@@ -136,7 +151,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 return Arrays.stream(Garment.values()).map(Garment::id)
                         .filter(id -> id.startsWith(prefix)).toList();
             }
-            if (sub.equals("designs") || (sub.equals("staff") && sender.hasPermission("cityswag.command.staff"))) {
+            if (sub.equals("designs") || sub.equals("lookbook")
+                    || (sub.equals("staff") && sender.hasPermission("cityswag.command.staff"))) {
                 return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                         .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
             }
@@ -148,6 +164,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
         return switch (sub) {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
+            case "sync" -> sender.hasPermission("cityswag.command.sync");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
             default -> sender.hasPermission("cityswag.design");
         };

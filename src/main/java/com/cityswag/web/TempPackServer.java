@@ -1,12 +1,15 @@
 package com.cityswag.web;
 
 import com.cityswag.CitySwag;
+import com.cityswag.designs.Design;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.ResourcePack;
 import com.cityswag.managers.Manager;
 import com.cityswag.utils.Configuration;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -17,26 +20,38 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Lightweight embedded HTTP server hosting tiny (~5 KB) temporary per-player stacked resource packs
- * for in-game "TEST FIT" previews and newly published unsynced garments.
+ * Lightweight embedded HTTP server hosting:
+ *  1. Private per-session "TEST FIT" stacked resource packs while painting.
+ *  2. A single combined stacked resource pack containing all newly published designs that have
+ *     not yet been globally synced into Nexo, pushed automatically to designers and wearers.
  */
 public class TempPackServer extends Manager {
 
-    private static final long PACK_TTL_MS = 25L * 60_000L;
+    private static final long PACK_TTL_MS = 30L * 60_000L;
+    private static final long UNSYNCED_TTL_MS = 24L * 3600_000L;
 
     private final Map<String, HostedPack> packs = new ConcurrentHashMap<>();
+    private final Map<UUID, LoadedUnsynced> playerUnsyncedState = new ConcurrentHashMap<>();
+    private final AtomicInteger unsyncedRevision = new AtomicInteger(0);
+    private volatile PackHandle currentUnsyncedBundle;
+    private volatile int currentUnsyncedRev = 0;
+
     private HttpServer server;
 
     private record HostedPack(byte[] zipBytes, long expiresAt) {}
+    private record LoadedUnsynced(int revision, UUID packUuid) {}
 
     public record PackHandle(
             UUID packUuid,
@@ -45,6 +60,8 @@ public class TempPackServer extends Manager {
             byte[] sha1,
             Map<Garment, String> assetIds
     ) {}
+
+    public record AssetSpec(String layer, int[] pixels64x32) {}
 
     public TempPackServer(CitySwag plugin) {
         super(plugin);
@@ -85,33 +102,101 @@ public class TempPackServer extends Manager {
         String packId = packUuid.toString().replace("-", "").substring(0, 12);
 
         Map<Garment, String> assetIds = new EnumMap<>(Garment.class);
-        Map<String, AssetSpec> specs = new ConcurrentHashMap<>();
+        Map<String, AssetSpec> specs = new HashMap<>();
         for (Map.Entry<Garment, int[]> e : outfitPixels.entrySet()) {
             if (e.getValue() == null) continue;
             String assetId = "testfit_" + packId + "_" + e.getKey().id();
             assetIds.put(e.getKey(), assetId);
             specs.put(assetId, new AssetSpec(e.getKey().layer, e.getValue()));
         }
-        return hostSpecs(packUuid, packId, specs, assetIds);
+        return hostSpecs(packUuid, packId, specs, assetIds, PACK_TTL_MS);
     }
 
-    /** Registers a single-design temporary pack using its real published assetId (cityswag:<designId>). */
-    public PackHandle registerPublishedDesignPack(Garment garment, String designId, int[] pixels64x32) {
-        if (server == null || garment == null || designId == null || pixels64x32 == null) return null;
+    /** Rebuilds the single combined stacked pack for all currently unsynced live designs. */
+    public void rebuildUnsyncedBundle(List<Design> unsyncedDesigns) {
+        if (server == null) return;
+        if (unsyncedDesigns == null || unsyncedDesigns.isEmpty()) {
+            clearUnsyncedBundle();
+            return;
+        }
+
+        Map<String, AssetSpec> specs = new HashMap<>();
+        for (Design d : unsyncedDesigns) {
+            int[] px = CitySwag.getDesignManager().readDesignPixels(d);
+            if (px != null) {
+                specs.put(d.getId(), new AssetSpec(d.getType().layer, px));
+            }
+        }
+        if (specs.isEmpty()) {
+            clearUnsyncedBundle();
+            return;
+        }
+
+        int rev = unsyncedRevision.incrementAndGet();
+        String oldPackId = currentUnsyncedBundle != null ? currentUnsyncedBundle.packId() : null;
         UUID packUuid = UUID.randomUUID();
-        String packId = "pub_" + designId;
-        Map<Garment, String> assetIds = Map.of(garment, designId);
-        Map<String, AssetSpec> specs = Map.of(designId, new AssetSpec(garment.layer, pixels64x32));
-        return hostSpecs(packUuid, packId, specs, assetIds);
+        String packId = "unsynced_v" + rev + "_" + packUuid.toString().replace("-", "").substring(0, 6);
+
+        PackHandle built = hostSpecs(packUuid, packId, specs, Map.of(), UNSYNCED_TTL_MS);
+        if (built != null) {
+            this.currentUnsyncedBundle = built;
+            this.currentUnsyncedRev = rev;
+            if (oldPackId != null) packs.remove(oldPackId);
+        }
     }
 
-    private PackHandle hostSpecs(UUID packUuid, String packId, Map<String, AssetSpec> specs, Map<Garment, String> assetIds) {
+    public boolean hasUnsyncedBundle() {
+        return server != null && currentUnsyncedBundle != null && currentUnsyncedRev > 0;
+    }
+
+    /** Pushes the current combined unsynced pack to {@code player} if they don't already have this revision loaded. */
+    public boolean ensurePlayerHasUnsyncedPack(Player player) {
+        PackHandle bundle = this.currentUnsyncedBundle;
+        int rev = this.currentUnsyncedRev;
+        if (server == null || bundle == null || rev <= 0 || player == null || !player.isOnline()) {
+            return false;
+        }
+
+        LoadedUnsynced prev = playerUnsyncedState.get(player.getUniqueId());
+        if (prev != null && prev.revision() == rev) {
+            return false;
+        }
+        if (prev != null) {
+            player.removeResourcePack(prev.packUuid());
+        }
+        playerUnsyncedState.put(player.getUniqueId(), new LoadedUnsynced(rev, bundle.packUuid()));
+        player.addResourcePack(bundle.packUuid(), bundle.url(), bundle.sha1(),
+                "CitySwag: loading newly published clothing textures.", false);
+        return true;
+    }
+
+    public void forgetPlayer(UUID playerUuid) {
+        playerUnsyncedState.remove(playerUuid);
+    }
+
+    /** Clears the unsynced bundle after a global Nexo sync and unloads temp packs from online players. */
+    public void clearUnsyncedBundle() {
+        PackHandle old = this.currentUnsyncedBundle;
+        this.currentUnsyncedBundle = null;
+        this.currentUnsyncedRev = 0;
+        if (old != null) packs.remove(old.packId());
+
+        for (Map.Entry<UUID, LoadedUnsynced> e : List.copyOf(playerUnsyncedState.entrySet())) {
+            Player p = Bukkit.getPlayer(e.getKey());
+            if (p != null && p.isOnline()) {
+                p.removeResourcePack(e.getValue().packUuid());
+            }
+        }
+        playerUnsyncedState.clear();
+    }
+
+    private PackHandle hostSpecs(UUID packUuid, String packId, Map<String, AssetSpec> specs, Map<Garment, String> assetIds, long ttlMs) {
         try {
             byte[] zip = buildZipFromSpecs(specs);
             byte[] sha1 = MessageDigest.getInstance("SHA-1").digest(zip);
             long now = System.currentTimeMillis();
             packs.entrySet().removeIf(e -> e.getValue().expiresAt() < now);
-            packs.put(packId, new HostedPack(zip, now + PACK_TTL_MS));
+            packs.put(packId, new HostedPack(zip, now + ttlMs));
             return new PackHandle(packUuid, packId, publicBaseUrl() + "/packs/" + packId + ".zip", sha1, assetIds);
         } catch (Exception ex) {
             plugin.getLogger().log(Level.WARNING, "Failed to build temporary preview pack", ex);
@@ -123,11 +208,9 @@ public class TempPackServer extends Manager {
         if (packId != null) packs.remove(packId);
     }
 
-    public record AssetSpec(String layer, int[] pixels64x32) {}
-
     /** Pure static ZIP generator for JUnit verification. */
     public static byte[] buildTestFitZip(String packId, Map<Garment, int[]> outfitPixels) throws IOException {
-        Map<String, AssetSpec> specs = new ConcurrentHashMap<>();
+        Map<String, AssetSpec> specs = new HashMap<>();
         for (Map.Entry<Garment, int[]> e : outfitPixels.entrySet()) {
             if (e.getValue() == null) continue;
             specs.put("testfit_" + packId + "_" + e.getKey().id(), new AssetSpec(e.getKey().layer, e.getValue()));
@@ -201,5 +284,8 @@ public class TempPackServer extends Manager {
             server = null;
         }
         packs.clear();
+        playerUnsyncedState.clear();
+        currentUnsyncedBundle = null;
+        currentUnsyncedRev = 0;
     }
 }
