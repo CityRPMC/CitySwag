@@ -33,6 +33,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -491,20 +492,42 @@ public class PaintManager extends Manager implements Listener {
         }
     }
 
+    /**
+     * Intercepts legacy AsyncPlayerChatEvent at LOWEST priority BEFORE RoseChat / DiscordSRV (which run at HIGH
+     * with ignoreCancelled = true). Paper fires AsyncPlayerChatEvent prior to AsyncChatEvent whenever any plugin
+     * on the server listens to AsyncPlayerChatEvent.
+     */
     @EventHandler(priority = EventPriority.LOWEST)
-    public void onChatPrompt(AsyncChatEvent event) {
+    @SuppressWarnings("deprecation")
+    public void onLegacyChatPrompt(AsyncPlayerChatEvent event) {
         Player player = event.getPlayer();
         ChatPrompt prompt = prompts.remove(player.getUniqueId());
         if (prompt == null) return;
 
         event.setCancelled(true);
-        String msg = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+        event.getRecipients().clear();
+        consumeChatPrompt(player, prompt, event.getMessage().trim());
+    }
 
+    /** Fallback for pure Paper servers with zero legacy AsyncPlayerChatEvent listeners installed. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onModernChatPrompt(AsyncChatEvent event) {
+        Player player = event.getPlayer();
+        ChatPrompt prompt = prompts.remove(player.getUniqueId());
+        if (prompt == null) return;
+
+        event.setCancelled(true);
+        event.viewers().clear();
+        String msg = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+        consumeChatPrompt(player, prompt, msg);
+    }
+
+    private void consumeChatPrompt(Player player, ChatPrompt prompt, String msg) {
         Bukkit.getScheduler().runTask(plugin, () -> {
             PaintSession session = sessions.get(player.getUniqueId());
-            if (session != null) session.setAwaitingChatPrompt(false);
 
             if (msg.equalsIgnoreCase("cancel")) {
+                if (session != null) session.setAwaitingChatPrompt(false);
                 Text.send(player, "prompt-cancelled");
                 return;
             }
@@ -513,10 +536,13 @@ public class PaintManager extends Manager implements Listener {
                 case HEX_COLOR -> {
                     Integer argb = Text.parseHexArgb(msg);
                     if (argb == null) {
+                        // Keep prompt active so a follow-up correction doesn't leak into public chat
+                        prompts.put(player.getUniqueId(), prompt);
                         Text.send(player, "invalid-hex");
                         return;
                     }
                     if (session != null) {
+                        session.setAwaitingChatPrompt(false);
                         session.getBrush().selectCustomColor(argb);
                         session.draw();
                     }
@@ -525,12 +551,15 @@ public class PaintManager extends Manager implements Listener {
                 case PUBLISH_NAME -> {
                     int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
                     if (msg.isEmpty() || msg.length() > max) {
+                        prompts.put(player.getUniqueId(), prompt);
                         Text.send(player, "name-too-long", "%max%", String.valueOf(max));
                         return;
                     }
+                    if (session != null) session.setAwaitingChatPrompt(false);
                     finish(player, msg);
                 }
                 case RENAME_DRAFT -> {
+                    if (session != null) session.setAwaitingChatPrompt(false);
                     Draft d = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), prompt.draftId());
                     if (d != null && !msg.isEmpty()) {
                         int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
@@ -541,6 +570,7 @@ public class PaintManager extends Manager implements Listener {
                     }
                 }
                 case SET_COLLECTION -> {
+                    if (session != null) session.setAwaitingChatPrompt(false);
                     Draft d = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), prompt.draftId());
                     if (d != null && !msg.isEmpty()) {
                         d.setCollection(msg.length() > 24 ? msg.substring(0, 24) : msg);
