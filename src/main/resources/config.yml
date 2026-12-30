@@ -60,7 +60,6 @@ lang:
     - "<yellow>/swag make [name]<gray> - open Publish setup for your active painting"
     - "<yellow>/swag lookbook [filter]<gray> - browse & upvote published clothing lines"
     - "<yellow>/swag staff [filter]<gray> - moderate designs"
-    - "<yellow>/swag sync<gray> - trigger global Nexo clothing pack sync"
   unknown-type: "<red>Choose one of: %types%"
   painting: "<gray>Studio open! <white>Left map:</white> click <yellow>LAYERS</yellow> to mix saved pieces or <yellow>TEST FIT</yellow> · <white>Center:</white> hold right-click to paint."
   not-painting: "<yellow>Open a draft on the studio board first to mix preview outfit layers."

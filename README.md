@@ -21,7 +21,6 @@ Custom clothing studio, `CityCorp` fashion brands, tailoring, and garment produc
 | `/swag lookbook [filter]` | `cityswag.design` | Browse, search by Brand/Designer, sort, and upvote published designs |
 | `/swag template [type]` | `cityswag.command.template` | Open a floating studio anywhere without a Loom (staff/testing) |
 | `/swag staff [filter]` | `cityswag.command.staff` | Moderate designs (`Shift + Right-Click` reverts items to plain leather) |
-| `/swag sync` | `cityswag.command.sync` | Trigger global Nexo pack reload and mark staged designs synced |
 | `/swag reload` | `cityswag.command.reload` | Reload `config.yml` and `guis.yml` |
 
 ## Build

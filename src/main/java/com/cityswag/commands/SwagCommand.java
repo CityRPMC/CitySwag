@@ -23,7 +23,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
             "drafts", "layers", "presets", "template", "paint",
-            "make", "lookbook", "designs", "staff", "sync", "reload"
+            "make", "lookbook", "designs", "staff", "reload"
     );
 
     @Override
@@ -43,13 +43,6 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 CitySwag.getInstance().reload();
                 CitySwag.getDesignManager().refreshUnsyncedBundle();
                 Text.send(sender, "reloaded");
-            }
-            case "sync" -> {
-                if (!sender.hasPermission("cityswag.command.sync")) {
-                    Text.send(sender, "no-permission");
-                    return true;
-                }
-                CitySwag.getDesignManager().syncGlobalPack(sender);
             }
             case "drafts" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
@@ -164,7 +157,6 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
         return switch (sub) {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
-            case "sync" -> sender.hasPermission("cityswag.command.sync");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
             default -> sender.hasPermission("cityswag.design");
         };

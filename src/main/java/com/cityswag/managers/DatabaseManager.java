@@ -210,11 +210,26 @@ public class DatabaseManager extends Manager {
         }, saved -> {});
     }
 
-    public void markAllLiveDesignsSynced() {
+    /**
+     * Marks any unsynced live designs created at or before {@code packBuiltAtMs} (the lastModified
+     * timestamp of Nexo's compiled pack.zip) as synced, returning true if at least one design flipped.
+     */
+    public boolean markDesignsSyncedUpTo(long packBuiltAtMs) {
+        if (packBuiltAtMs <= 0) return false;
+        boolean changed = false;
         for (Design d : designs.values()) {
-            if (!d.isRemoved()) d.setSyncedToNexo(true);
+            if (!d.isRemoved() && !d.isSyncedToNexo() && d.getCreatedAt() <= packBuiltAtMs) {
+                d.setSyncedToNexo(true);
+                changed = true;
+            }
         }
-        this.execute("UPDATE cityswag_designs SET synced_to_nexo = 1 WHERE removed_at = 0", st -> {}, saved -> {});
+        if (changed) {
+            this.execute("UPDATE cityswag_designs SET synced_to_nexo = 1 "
+                    + "WHERE removed_at = 0 AND synced_to_nexo = 0 AND created_at <= ?", st -> {
+                st.setLong(1, packBuiltAtMs);
+            }, saved -> {});
+        }
+        return changed;
     }
 
     public boolean hasUpvoted(String designId, UUID voterUuid) {

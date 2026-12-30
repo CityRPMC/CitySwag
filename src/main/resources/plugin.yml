@@ -26,9 +26,6 @@ permissions:
   cityswag.command.staff:
     description: View all designs and revoke rule-breaking ones.
     default: op
-  cityswag.command.sync:
-    description: Trigger a global Nexo resource pack sync (/swag sync).
-    default: op
   cityswag.command.reload:
     description: Reload CitySwag configuration files.
     default: op

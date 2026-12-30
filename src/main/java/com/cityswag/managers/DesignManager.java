@@ -21,7 +21,6 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.NamespacedKey;
-import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -34,11 +33,11 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,12 +45,15 @@ import java.util.logging.Level;
 
 /**
  * Handles instant design publishing with anti-spam guards, CityCorp brand linking,
- * Discord webhook PNG auditing, automatic unsynced texture pack delivery on equip, and /swag sync.
+ * Discord webhook PNG auditing, and automatic unsynced texture pack delivery until
+ * Nexo rebuilds plugins/Nexo/pack/pack.zip (on /nexo reload or server restart).
  */
 public class DesignManager extends Manager implements Listener {
 
     private final Map<UUID, Long> lastPublishMs = new ConcurrentHashMap<>();
     private BukkitTask reloadTask;
+    private BukkitTask packWatchTask;
+    private long lastObservedNexoPackMtime = -1L;
 
     public DesignManager(CitySwag plugin) {
         super(plugin);
@@ -60,7 +62,23 @@ public class DesignManager extends Manager implements Listener {
     @Override
     public void setup() {
         Bukkit.getPluginManager().registerEvents(this, plugin);
+        checkNexoCompiledPackMtime();
         refreshUnsyncedBundle();
+        // Poll plugins/Nexo/pack/pack.zip mtime every 10s (1 stat syscall) so async PackSquash builds
+        // from either server startup or /nexo reload automatically retire temporary stacked packs.
+        this.packWatchTask = Bukkit.getScheduler().runTaskTimer(plugin, this::checkNexoCompiledPackMtime, 100L, 200L);
+    }
+
+    @Override
+    public void close() {
+        if (packWatchTask != null) {
+            packWatchTask.cancel();
+            packWatchTask = null;
+        }
+        if (reloadTask != null) {
+            reloadTask.cancel();
+            reloadTask = null;
+        }
     }
 
     public void refreshUnsyncedBundle() {
@@ -304,16 +322,32 @@ public class DesignManager extends Manager implements Listener {
         return true;
     }
 
-    /** Manually syncs all staged CitySwag assets into Nexo's global pack and clears temporary unsynced packs. */
-    public void syncGlobalPack(CommandSender sender) {
-        String cmd = Configuration.getConfig().getString("settings.pack-reload-command", "nexo reload pack");
-        if (cmd != null && !cmd.isBlank()) {
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+    /**
+     * Checks the lastModified timestamp of Nexo's compiled pack.zip (e.g. plugins/Nexo/pack/pack.zip).
+     * Any design staged before Nexo finished compiling pack.zip is already inside Nexo's main pack,
+     * so its temporary unsynced pack entry is retired automatically — surviving /plugman reload cleanly.
+     */
+    public void checkNexoCompiledPackMtime() {
+        File packZip = resolveNexoCompiledPackZip();
+        if (packZip == null || !packZip.isFile()) return;
+        long mtime = packZip.lastModified();
+        if (mtime <= 0 || mtime == lastObservedNexoPackMtime) return;
+        lastObservedNexoPackMtime = mtime;
+
+        // Subtract a 30s safety buffer so a design published mid-PackSquash compile isn't retired early
+        if (CitySwag.getDatabaseManager().markDesignsSyncedUpTo(mtime - 30_000L)) {
+            refreshUnsyncedBundle();
+            plugin.getLogger().info("Nexo pack.zip updated — retired temporary packs for newly synced designs.");
         }
-        CitySwag.getDatabaseManager().markAllLiveDesignsSynced();
-        TempPackServer temp = CitySwag.getTempPackServer();
-        if (temp != null) temp.clearUnsyncedBundle();
-        Text.send(sender, "pack-synced");
+    }
+
+    private File resolveNexoCompiledPackZip() {
+        Path externalDir = Path.of(Configuration.getConfig().getString("settings.pack-dir",
+                "plugins/Nexo/pack/external_packs/CitySwag"));
+        // plugins/Nexo/pack/external_packs/CitySwag -> parent.parent is plugins/Nexo/pack
+        Path parent = externalDir.getParent();
+        Path nexoPackRoot = (parent != null && parent.getParent() != null) ? parent.getParent() : Path.of("plugins/Nexo/pack");
+        return nexoPackRoot.resolve("pack.zip").toFile();
     }
 
     // ---- Automatic Unsynced Texture Delivery When Wearing Unsynced Garments ----
@@ -367,7 +401,10 @@ public class DesignManager extends Manager implements Listener {
         if (reloadTask == null) {
             reloadTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 reloadTask = null;
-                syncGlobalPack(Bukkit.getConsoleSender());
+                String cmd = Configuration.getConfig().getString("settings.pack-reload-command", "nexo reload pack");
+                if (cmd != null && !cmd.isBlank()) {
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+                }
             }, delay * 20L);
         }
         return true;
