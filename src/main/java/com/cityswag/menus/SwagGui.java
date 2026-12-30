@@ -101,4 +101,12 @@ public class SwagGui implements InventoryHolder {
         stack.setItemMeta(meta);
         return stack;
     }
+
+    public static ItemStack withGlint(ItemStack stack, boolean glint) {
+        if (!glint || stack == null) return stack;
+        ItemMeta meta = stack.getItemMeta();
+        meta.setEnchantmentGlintOverride(true);
+        stack.setItemMeta(meta);
+        return stack;
+    }
 }

@@ -2,6 +2,7 @@ package com.cityswag.painting;
 
 import com.cityswag.designs.Garment;
 import lombok.Getter;
+import lombok.Setter;
 
 import java.awt.Point;
 import java.util.Objects;
@@ -17,7 +18,7 @@ public class Brush {
     private static final int KEEP = 2;
 
     public enum Action {
-        NONE, PROMPT_HEX, PUBLISH, TEST_FIT
+        NONE, PROMPT_HEX, PUBLISH, TEST_FIT, OPEN_LAYERS
     }
 
     private enum Zone { NOTHING, PREVIEW, CANVAS, PALETTE }
@@ -30,6 +31,7 @@ public class Brush {
     private Palette.Button tool = Palette.Button.DRAW;
     private int size = 1;
     private boolean mirror = false;
+    @Setter
     private boolean showOutfit = true;
 
     private boolean changed = false;
@@ -206,7 +208,7 @@ public class Brush {
         Palette.PreviewButton btn = Palette.previewButtonAt(local);
         if (btn == null) return false;
         switch (btn) {
-            case OUTFIT -> showOutfit = !showOutfit;
+            case OUTFIT -> pendingAction = Action.OPEN_LAYERS;
             case TEST_FIT -> pendingAction = Action.TEST_FIT;
         }
         return true;

@@ -57,6 +57,7 @@ public class PaintManager extends Manager implements Listener {
     private enum PromptType { HEX_COLOR, PUBLISH_NAME, RENAME_DRAFT, SET_COLLECTION }
     private record ChatPrompt(PromptType type, String draftId) {}
     public record StudioPlacement(Location leftBlock, BlockFace facing) {}
+    public record OutfitLayer(Garment slot, String sourceKey, String label, String subtitle, int dominantRgb, int[] pixels) {}
 
     private final Map<UUID, PaintSession> sessions = new HashMap<>();
     private final Map<UUID, Location> activeLooms = new ConcurrentHashMap<>();
@@ -80,6 +81,10 @@ public class PaintManager extends Manager implements Listener {
         freeMaps.addAll(allMaps);
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+    }
+
+    public PaintSession getSession(UUID playerUuid) {
+        return sessions.get(playerUuid);
     }
 
     public int getMaxDraftSlots(Player player) {
@@ -184,7 +189,7 @@ public class PaintManager extends Manager implements Listener {
                 takeMap(player.getWorld())
         );
         int[] initialSkin = skinCache.getOrDefault(player.getUniqueId());
-        Map<Garment, int[]> outfit = resolveOutfit(player, draft);
+        Map<Garment, OutfitLayer> outfit = resolveDefaultOutfit(player, draft);
 
         PaintSession session = new PaintSession(player, draft, placement.leftBlock(), placement.facing(),
                 maps, initialSkin, outfit);
@@ -253,36 +258,95 @@ public class PaintManager extends Manager implements Listener {
         return face == BlockFace.NORTH || face == BlockFace.SOUTH || face == BlockFace.EAST || face == BlockFace.WEST;
     }
 
-    /** Composites worn CitySwag items or matching-collection drafts for the other 3 armor slots. */
-    private Map<Garment, int[]> resolveOutfit(Player player, Draft activeDraft) {
-        Map<Garment, int[]> map = new EnumMap<>(Garment.class);
+    /** Lists all saved drafts, currently worn piece, and published designs available to preview in a slot. */
+    public List<OutfitLayer> listAvailableLayers(Player player, Garment slot) {
+        List<OutfitLayer> result = new ArrayList<>();
+        Set<String> seenDesignIds = new HashSet<>();
+        NamespacedKey idKey = new NamespacedKey(plugin, "design_id");
+
+        // 1. Currently equipped CitySwag armor in that slot (even if designed by another player)
+        ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
+        if (worn != null && worn.hasItemMeta()) {
+            String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
+            if (designId != null) {
+                Design d = CitySwag.getDatabaseManager().getDesign(designId);
+                int[] px = CitySwag.getDesignManager().readDesignPixels(d);
+                if (d != null && px != null) {
+                    seenDesignIds.add(d.getId());
+                    result.add(new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
+                            "Currently Worn", d.getDominantRgb(), px));
+                }
+            }
+        }
+
+        // 2. All saved drafts by this player for this slot
+        for (Draft d : CitySwag.getDatabaseManager().getDrafts(player.getUniqueId())) {
+            if (d.getGarment() != slot) continue;
+            result.add(new OutfitLayer(slot, "draft:" + d.getId(), d.getName(),
+                    "Saved Draft · " + d.getCollection(), d.getPainting().dominantRgb(),
+                    d.getPainting().rawPixels().clone()));
+        }
+
+        // 3. Published designs by this player for this slot
+        for (Design d : CitySwag.getDatabaseManager().getDesigns()) {
+            if (d.getType() != slot || !d.getDesignerUuid().equals(player.getUniqueId())) continue;
+            if (!seenDesignIds.add(d.getId())) continue;
+            int[] px = CitySwag.getDesignManager().readDesignPixels(d);
+            if (px != null) {
+                result.add(new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
+                        "Published Design", d.getDominantRgb(), px));
+            }
+        }
+        return result;
+    }
+
+    /** Resolves default outfit layers (currently worn -> same-collection draft -> newest draft -> newest own design). */
+    public Map<Garment, OutfitLayer> resolveDefaultOutfit(Player player, Draft activeDraft) {
+        Map<Garment, OutfitLayer> map = new EnumMap<>(Garment.class);
         NamespacedKey idKey = new NamespacedKey(plugin, "design_id");
 
         for (Garment slot : Garment.values()) {
             if (slot == activeDraft.getGarment()) continue;
-            // 1. Check currently equipped armor item
+
+            // 1. Currently equipped armor item
             ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
             if (worn != null && worn.hasItemMeta()) {
                 String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
                 if (designId != null) {
                     Design d = CitySwag.getDatabaseManager().getDesign(designId);
                     int[] px = CitySwag.getDesignManager().readDesignPixels(d);
-                    if (px != null) {
-                        map.put(slot, px);
+                    if (d != null && px != null) {
+                        map.put(slot, new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
+                                "Currently Worn", d.getDominantRgb(), px));
                         continue;
                     }
                 }
             }
-            // 2. Otherwise check newest saved draft in the same collection (or any saved draft of that slot)
+
+            // 2. Same-collection saved draft, else newest saved draft of that slot
             List<Draft> playerDrafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
-            Optional<Draft> matchingCol = playerDrafts.stream()
+            Optional<Draft> pickedDraft = playerDrafts.stream()
                     .filter(d -> d.getGarment() == slot && d.getCollection().equalsIgnoreCase(activeDraft.getCollection()))
-                    .findFirst();
-            if (matchingCol.isPresent()) {
-                map.put(slot, matchingCol.get().getPainting().rawPixels().clone());
-            } else {
-                playerDrafts.stream().filter(d -> d.getGarment() == slot).findFirst()
-                        .ifPresent(d -> map.put(slot, d.getPainting().rawPixels().clone()));
+                    .findFirst()
+                    .or(() -> playerDrafts.stream().filter(d -> d.getGarment() == slot).findFirst());
+            if (pickedDraft.isPresent()) {
+                Draft d = pickedDraft.get();
+                map.put(slot, new OutfitLayer(slot, "draft:" + d.getId(), d.getName(),
+                        "Saved Draft · " + d.getCollection(), d.getPainting().dominantRgb(),
+                        d.getPainting().rawPixels().clone()));
+                continue;
+            }
+
+            // 3. Newest published design by this player for that slot
+            for (Design d : CitySwag.getDatabaseManager().getDesigns()) {
+                if (d.getType() == slot && d.getDesignerUuid().equals(player.getUniqueId())) {
+                    int[] px = CitySwag.getDesignManager().readDesignPixels(d);
+                    if (px != null) {
+                        map.put(slot, new OutfitLayer(slot, "design:" + d.getId(), d.getName(),
+                                "Published Design", d.getDominantRgb(), px));
+                        break;
+                    }
+                }
             }
         }
         return map;
@@ -339,6 +403,10 @@ public class PaintManager extends Manager implements Listener {
         Player player = session.getPlayer();
         switch (action) {
             case TEST_FIT -> session.triggerTestFit();
+            case OPEN_LAYERS -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
+                CitySwag.getMenuManager().openOutfitLayers(player, session);
+            }
             case PROMPT_HEX -> {
                 session.setAwaitingChatPrompt(true);
                 prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.HEX_COLOR, session.getDraft().getId()));

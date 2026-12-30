@@ -6,6 +6,7 @@ import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.Preset;
 import com.cityswag.menus.SwagGui;
+import com.cityswag.painting.PaintSession;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import org.bukkit.Bukkit;
@@ -202,6 +203,91 @@ public class MenuManager extends Manager implements Listener {
         gui.set(32, SwagGui.item(Material.ARROW, "<gray>Back to Atelier"), e -> {
             clickSound(player);
             openAtelier(player);
+        });
+
+        gui.open(player);
+    }
+
+    // ---- 3b. Interactive Preview Outfit Layer Picker ----
+
+    public void openOutfitLayers(Player player, PaintSession session) {
+        String title = Configuration.getGuis().getString("layers.title", "<dark_gray>Preview Outfit Layers");
+        SwagGui gui = new SwagGui(6, Text.mini(title));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        Garment[] rows = {Garment.HAT, Garment.SHIRT, Garment.PANTS, Garment.BOOTS};
+        for (int r = 0; r < rows.length; r++) {
+            Garment slot = rows[r];
+            int rowBase = (r + 1) * 9;
+
+            if (slot == session.getDraft().getGarment()) {
+                gui.set(rowBase + 1, SwagGui.withGlint(SwagGui.leatherItem(
+                        slot.leatherMaterial,
+                        session.getDraft().getPainting().dominantRgb(),
+                        "<gold><bold>Painting Now: <white>" + Text.escape(session.getDraft().getName()),
+                        "<gray>Slot: <white>" + slot.title(),
+                        "<green>● Live on center canvas"
+                ), true), null);
+                continue;
+            }
+
+            String activeKey = session.getOutfitLayerKey(slot);
+            boolean bareSelected = (activeKey == null);
+
+            gui.set(rowBase + 1, SwagGui.withGlint(SwagGui.item(
+                    bareSelected ? Material.LIME_STAINED_GLASS_PANE : Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                    "<yellow><bold>Bare Skin (" + slot.title() + ")",
+                    bareSelected ? "<green>● Shown in preview" : "<gray>Click to hide " + slot.id() + " layer"
+            ), bareSelected), e -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
+                session.setOutfitLayer(slot, null);
+                openOutfitLayers(player, session);
+            });
+
+            List<PaintManager.OutfitLayer> options = CitySwag.getPaintManager().listAvailableLayers(player, slot);
+            for (int i = 0; i < options.size() && i < 6; i++) {
+                PaintManager.OutfitLayer opt = options.get(i);
+                boolean selected = opt.sourceKey().equals(activeKey);
+                List<String> lore = List.of(
+                        "<gray>" + Text.escape(opt.subtitle()),
+                        "<dark_gray>Slot: " + slot.title(),
+                        "",
+                        selected ? "<green>● Shown in preview" : "<yellow>Click to preview on mannequin"
+                );
+                gui.set(rowBase + 2 + i, SwagGui.withGlint(SwagGui.leatherItem(
+                        slot.leatherMaterial,
+                        opt.dominantRgb(),
+                        "<white><bold>" + Text.escape(opt.label()),
+                        lore
+                ), selected), e -> {
+                    player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.7f, 1.15f);
+                    session.setOutfitLayer(slot, opt);
+                    openOutfitLayers(player, session);
+                });
+            }
+        }
+
+        gui.set(47, SwagGui.item(Material.SPONGE, "<yellow>Solo View (Hide Other Slots)",
+                "<gray>Show only the piece you're currently",
+                "<gray>painting over your bare skin."), e -> {
+            clickSound(player);
+            session.clearOtherLayers();
+            openOutfitLayers(player, session);
+        });
+
+        gui.set(49, SwagGui.item(Material.EMERALD, "<green><bold>Done (Back to Studio)",
+                "<gray>Your left Preview Map and TEST FIT",
+                "<gray>will show these selected layers."), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.set(51, SwagGui.item(Material.ARMOR_STAND, "<aqua>Auto-Fill Latest Outfit",
+                "<gray>Equip your latest saved drafts or",
+                "<gray>published pieces across all slots."), e -> {
+            player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.7f, 1.1f);
+            session.applyOutfit(CitySwag.getPaintManager().resolveDefaultOutfit(player, session.getDraft()));
+            openOutfitLayers(player, session);
         });
 
         gui.open(player);

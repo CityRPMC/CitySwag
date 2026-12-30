@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  */
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBS = List.of("drafts", "presets", "template", "paint", "make", "designs", "staff", "reload");
+    private static final List<String> SUBS = List.of("drafts", "layers", "presets", "template", "paint", "make", "designs", "staff", "reload");
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
@@ -44,6 +44,16 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null) return true;
                 CitySwag.getMenuManager().openDrafts(player);
+            }
+            case "layers" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                var session = CitySwag.getPaintManager().getSession(player.getUniqueId());
+                if (session == null) {
+                    Text.send(player, "not-painting");
+                    return true;
+                }
+                CitySwag.getMenuManager().openOutfitLayers(player, session);
             }
             case "presets" -> {
                 Player player = requirePlayer(sender, "cityswag.design");

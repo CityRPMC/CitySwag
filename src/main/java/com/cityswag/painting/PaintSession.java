@@ -4,6 +4,7 @@ import com.cityswag.CitySwag;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.ResourcePack;
+import com.cityswag.managers.PaintManager;
 import com.cityswag.utils.Text;
 import com.cityswag.web.TempPackServer;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -51,7 +52,9 @@ public class PaintSession {
     private final Board board;
     private final List<ItemFrame> frames;
     private final List<PixelRenderer> renderers = List.of(new PixelRenderer(), new PixelRenderer(), new PixelRenderer());
-    private final Map<Garment, int[]> outfitBySlot;
+    private final Map<Garment, int[]> outfitBySlot = new EnumMap<>(Garment.class);
+    private final Map<Garment, String> outfitKeyBySlot = new EnumMap<>(Garment.class);
+    private final Map<Garment, Integer> outfitColorBySlot = new EnumMap<>(Garment.class);
 
     private int[] playerSkin;
     @Setter
@@ -68,7 +71,7 @@ public class PaintSession {
             BlockFace facing,
             List<MapView> maps,
             int[] initialSkin,
-            Map<Garment, int[]> outfitBySlot
+            Map<Garment, PaintManager.OutfitLayer> initialOutfit
     ) {
         this.player = player;
         this.draft = draft;
@@ -76,8 +79,16 @@ public class PaintSession {
         this.facing = facing;
         this.maps = maps;
         this.playerSkin = initialSkin;
-        this.outfitBySlot = outfitBySlot;
         this.brush = new Brush(draft.getPainting());
+        if (initialOutfit != null) {
+            initialOutfit.forEach((slot, layer) -> {
+                if (layer != null && layer.pixels() != null) {
+                    outfitBySlot.put(slot, layer.pixels().clone());
+                    outfitKeyBySlot.put(slot, layer.sourceKey());
+                    outfitColorBySlot.put(slot, layer.dominantRgb());
+                }
+            });
+        }
         this.board = new Board(leftBlock.toVector(), facing);
         Vector right = Board.rightOf(facing);
         this.frames = List.of(
@@ -85,6 +96,50 @@ public class PaintSession {
                 spawnFrame(leftBlock.clone().add(right), facing, 1),
                 spawnFrame(leftBlock.clone().add(right.clone().multiply(2)), facing, 2)
         );
+        this.draw();
+    }
+
+    public String getOutfitLayerKey(Garment slot) {
+        return brush.isShowOutfit() ? outfitKeyBySlot.get(slot) : null;
+    }
+
+    public void setOutfitLayer(Garment slot, PaintManager.OutfitLayer layer) {
+        if (slot == draft.getGarment()) return;
+        if (layer == null || layer.pixels() == null) {
+            outfitBySlot.remove(slot);
+            outfitKeyBySlot.remove(slot);
+            outfitColorBySlot.remove(slot);
+        } else {
+            outfitBySlot.put(slot, layer.pixels().clone());
+            outfitKeyBySlot.put(slot, layer.sourceKey());
+            outfitColorBySlot.put(slot, layer.dominantRgb());
+            brush.setShowOutfit(true);
+        }
+        this.draw();
+    }
+
+    public void clearOtherLayers() {
+        outfitBySlot.clear();
+        outfitKeyBySlot.clear();
+        outfitColorBySlot.clear();
+        brush.setShowOutfit(false);
+        this.draw();
+    }
+
+    public void applyOutfit(Map<Garment, PaintManager.OutfitLayer> resolved) {
+        outfitBySlot.clear();
+        outfitKeyBySlot.clear();
+        outfitColorBySlot.clear();
+        if (resolved != null) {
+            resolved.forEach((slot, layer) -> {
+                if (slot != draft.getGarment() && layer != null && layer.pixels() != null) {
+                    outfitBySlot.put(slot, layer.pixels().clone());
+                    outfitKeyBySlot.put(slot, layer.sourceKey());
+                    outfitColorBySlot.put(slot, layer.dominantRgb());
+                }
+            });
+        }
+        brush.setShowOutfit(true);
         this.draw();
     }
 
@@ -214,7 +269,9 @@ public class PaintSession {
                 Garment slot = e.getKey();
                 ItemStack piece = new ItemStack(slot.leatherMaterial);
                 LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
-                int rgb = (slot == draft.getGarment()) ? draft.getPainting().dominantRgb() : Painting.DEFAULT_LEATHER_RGB;
+                int rgb = (slot == draft.getGarment())
+                        ? draft.getPainting().dominantRgb()
+                        : outfitColorBySlot.getOrDefault(slot, Painting.DEFAULT_LEATHER_RGB);
                 meta.setColor(Color.fromRGB(rgb));
                 meta.setUnbreakable(true);
                 meta.addItemFlags(ItemFlag.HIDE_DYE, ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);

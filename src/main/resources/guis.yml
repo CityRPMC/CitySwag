@@ -4,6 +4,8 @@ presets:
   title: "<dark_gray>New Draft — Choose Starter"
 drafts:
   title: "<dark_gray>My Clothing Drafts (%count%/%max%)"
+layers:
+  title: "<dark_gray>Preview Outfit Layers"
 designs:
   title: "<dark_gray>Clothing Catalog (Page %page%)"
   icon-lore:

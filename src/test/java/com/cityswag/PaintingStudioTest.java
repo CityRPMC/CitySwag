@@ -191,6 +191,10 @@ class PaintingStudioTest {
         assertEquals(Brush.Action.PROMPT_HEX, brush.pollAction());
 
         brush.click();
+        brush.tick(new Point(Palette.OUTFIT_BTN_LEFT + 10, Palette.PREVIEW_BTN_TOP + 5), RELEASE);
+        assertEquals(Brush.Action.OPEN_LAYERS, brush.pollAction());
+
+        brush.click();
         brush.tick(new Point(Palette.TESTFIT_BTN_LEFT + 10, Palette.PREVIEW_BTN_TOP + 5), RELEASE);
         assertEquals(Brush.Action.TEST_FIT, brush.pollAction());
 

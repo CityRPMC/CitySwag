@@ -73,10 +73,12 @@ public final class Sheets {
         drawHumanoid(image, 10, 12, 3, false, active, outfitBySlot, skin64, showOutfit);
         drawHumanoid(image, 70, 12, 3, true, active, outfitBySlot, skin64, showOutfit);
 
-        // Bottom buttons: [OUTFIT] and [TEST FIT]
+        // Bottom buttons: [LAYERS] and [TEST FIT]
+        boolean hasExtra = showOutfit && outfitBySlot != null && outfitBySlot.entrySet().stream()
+                .anyMatch(e -> e.getKey() != active.getGarment() && e.getValue() != null);
         drawButton(image, Palette.OUTFIT_BTN_LEFT, Palette.PREVIEW_BTN_TOP,
                 Palette.OUTFIT_BTN_WIDTH, Palette.PREVIEW_BTN_HEIGHT,
-                showOutfit ? "OUTFIT:ON" : "SOLO VIEW", showOutfit ? SELECTED : BUTTON);
+                "LAYERS", hasExtra ? SELECTED : BUTTON);
         drawButton(image, Palette.TESTFIT_BTN_LEFT, Palette.PREVIEW_BTN_TOP,
                 Palette.TESTFIT_BTN_WIDTH, Palette.PREVIEW_BTN_HEIGHT,
                 "TEST FIT", BUTTON_ACCENT);
