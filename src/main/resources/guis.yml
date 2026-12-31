@@ -1,31 +1,31 @@
 atelier:
-  title: "<dark_gray>Clothing Atelier"
+  title: "<dark_gray>Clothing Studio"
 presets:
-  title: "<dark_gray>New Draft — Choose Starter"
+  title: "<dark_gray>Pick a Template"
 drafts:
-  title: "<dark_gray>My Clothing Drafts (%count%/%max%)"
+  title: "<dark_gray>Saved Drafts (%count%/%max%)"
 layers:
-  title: "<dark_gray>Preview Outfit Layers"
+  title: "<dark_gray>Preview Outfit"
 publish:
-  title: "<dark_gray>Publish Clothing Blueprint"
+  title: "<dark_gray>Publish Design"
 tailor-list:
-  title: "<dark_gray>Tailoring Catalog · Page %page%"
+  title: "<dark_gray>Tailoring (%page%)"
 tailor-bench:
-  title: "<dark_gray>Tailor — %name%"
+  title: "<dark_gray>Tailor: %name%"
 retrofit:
-  title: "<dark_gray>Stitch Infusions (Retrofit)"
+  title: "<dark_gray>Add Upgrades"
 pockets:
-  title: "<dark_gray>Worn Cargo Pockets"
+  title: "<dark_gray>Pockets"
 steam:
-  title: "<dark_gray>Steam & Press Repair"
+  title: "<dark_gray>Repair Clothes"
 lookbook:
-  title: "<dark_gray>Lookbook · Page %page%"
+  title: "<dark_gray>Lookbook (%page%)"
 staff:
-  title: "<dark_gray>Staff — Manage Designs (Page %page%)"
+  title: "<dark_gray>Staff: Designs (%page%)"
   icon-lore:
-    - "<gold>%brand% <dark_gray>· <aqua>%collection%"
-    - "<gray>Designed by <white>%designer%"
+    - "<gold>%brand% <dark_gray>/ <aqua>%collection%"
+    - "<gray>By <white>%designer%"
     - "<dark_gray>%uuid%"
-    - "<gray>%type% · %date% · ID %id%"
+    - "<gray>%type% | %date% | ID %id%"
     - ""
-    - "<red>Shift + Right-Click <gray>to revoke (reverts to leather)."
+    - "<red>Shift + Right-Click <gray>to remove"

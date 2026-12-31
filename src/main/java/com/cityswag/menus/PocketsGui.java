@@ -69,9 +69,8 @@ public final class PocketsGui implements InventoryHolder {
                     pantsUuid, pantsName, pantsCapacity, pantsFrayed, pantsItems);
         }
 
-        // Top-left header badge on slot 0 or bottom-right Close badge
         int closeSlot = rows * 9 - 1;
-        inventory.setItem(closeSlot, SwagGui.item(Material.BARRIER, "<red>Save & Close"));
+        inventory.setItem(closeSlot, SwagGui.item(Material.BARRIER, "<red>Close"));
     }
 
     private void populateGarmentRow(
@@ -89,10 +88,10 @@ public final class PocketsGui implements InventoryHolder {
         int headerCol = (eqSlot == EquipmentSlot.CHEST) ? 1 : 5;
         inventory.setItem(headerCol, SwagGui.item(
                 badgeMat,
-                "<gold><bold>" + Text.escape(gName) + " <gray>(" + cap + " slots)",
+                "<gold>" + Text.escape(gName) + " <gray>(" + cap + " slots)",
                 frayed
-                        ? "<red>0% Frayed — Withdraw-only until Steam Repaired"
-                        : "<green>Active Cargo Pockets"
+                        ? "<red>0% condition - take items out or repair at a Loom"
+                        : "<gray>Put items in the open slots below"
         ));
 
         int rowStart = row * 9;

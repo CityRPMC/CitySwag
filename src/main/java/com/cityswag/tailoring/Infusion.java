@@ -83,7 +83,7 @@ public final class Infusion {
     public String badgeLine(QualityTier tier, int usedPocketItems) {
         if (type == EffectType.POCKETS) {
             int cap = pocketSlots(tier);
-            return "<light_purple>✦ " + name + " <gray>(" + usedPocketItems + "/" + cap + " slots used)";
+            return "<aqua>- " + name + " <gray>(" + usedPocketItems + "/" + cap + ")";
         }
         double val = effectValue(tier);
         String detail = switch (type) {
@@ -94,7 +94,7 @@ public final class Infusion {
             case HYDRO -> "+" + ONE_DEC.format(val * 100.0) + "% Swim & Air";
             default -> "";
         };
-        return "<light_purple>✦ " + name + " <gray>(" + detail + ")";
+        return "<aqua>- " + name + " <gray>(" + detail + ")";
     }
 
     /** Loads all configured infusions from infusions.yml in declaration order. */

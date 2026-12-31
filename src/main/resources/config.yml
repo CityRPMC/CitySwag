@@ -9,25 +9,17 @@ settings:
       username: "root"
       password: ""
       arguments: "?characterEncoding=utf8&useSSL=true"
-  # How long after the last right-click a stroke counts as finished. Minecraft repeats a held click every
-  # 4 ticks, so keep this above 4.
   release-ticks: 6
-  # Draft slots per player (override with permission cityswag.drafts.<N> up to max-draft-slots).
   default-draft-slots: 5
   max-draft-slots: 20
-  # Maximum distance in blocks before an open floating studio auto-saves and closes.
   studio-max-distance: 6.0
-  # Nexo external pack directory where clothing PNGs and equipment JSONs are written.
   pack-dir: "plugins/Nexo/pack/external_packs/CitySwag"
-  # 0 disables automatic global Nexo reloads (recommended when using temp-pack-server).
   pack-reload-command: "nexo reload pack"
   pack-reload-delay-seconds: 0
   max-name-length: 32
-  # Blueprint-only on Publish: physical copies (including Edition #1) are tailored at a Loom.
   give-designer-first-copy: false
   date-format: "dd MMM yyyy"
 
-  # Anti-spam & economy rules for instant publishing (bypass with cityswag.bypass.limits).
   publishing:
     min-uv-coverage: 0.15
     cooldown-seconds: 30
@@ -36,15 +28,12 @@ settings:
     max-designs-per-corp: 75
     max-limited-editions: 500
 
-  # Lightweight HTTP server hosting tiny (~5 KB) temporary per-player stacked resource packs
-  # for in-game "TEST FIT" previews and unsynced published designs before global Nexo pack reload.
   temp-pack-server:
     enabled: true
     bind-host: "0.0.0.0"
     port: 8765
     public-url: "http://localhost:8765"
 
-  # Staff Discord audit webhook — posts a rendered Front/Back + UV preview card PNG on every publish.
   discord-webhook:
     enabled: false
     url: ""
@@ -55,68 +44,68 @@ lang:
   player-only: "<red>Only players can use this command."
   syntax: "<red>Usage: %syntax%"
   help:
-    - "<gold>CitySwag <dark_gray>— <gray>Sneak + Right-Click any <yellow>Loom</yellow> to open the Clothing Atelier."
-    - "<yellow>/swag atelier<gray> - open the Clothing Atelier hub"
-    - "<yellow>/swag drafts<gray> - view and manage your saved clothing drafts"
-    - "<yellow>/swag tailor<gray> - tailor garments & print Master Patterns (near a Loom)"
-    - "<yellow>/swag pockets<gray> - open Cargo Pockets on your worn Shirt & Pants"
-    - "<yellow>/swag steam<gray> - Steam Repair worn garments (near a Loom)"
-    - "<yellow>/swag make [name]<gray> - open Publish setup for your active painting"
-    - "<yellow>/swag lookbook [filter]<gray> - browse & upvote published clothing lines"
-    - "<yellow>/swag staff [filter]<gray> - moderate designs"
-  unknown-type: "<red>Choose one of: %types%"
-  painting: "<gray>Studio open! <white>Left map:</white> click <yellow>LAYERS</yellow> to mix saved pieces or <yellow>TEST FIT</yellow> · <white>Center:</white> hold right-click to paint."
-  not-painting: "<yellow>Open a draft on the studio board first to mix preview outfit layers."
-  no-space: "<red>Need a 3-block wide clear space in front of you (or above the Loom) to open the 3-map studio."
-  draft-limit: "<red>You already have %max% saved drafts. Finish or delete one in My Drafts first."
-  draft-saved: "<gray>Saved draft <white>%name%</white> (<yellow>%type%</yellow>)."
+    - "<gold>CitySwag <gray>- Sneak + Right-Click a <yellow>Loom</yellow> to open the menu."
+    - "<yellow>/swag menu<gray> - open the clothing menu"
+    - "<yellow>/swag drafts<gray> - view your saved drafts"
+    - "<yellow>/swag tailor<gray> - craft clothes or patterns (near a Loom)"
+    - "<yellow>/swag pockets<gray> - open pockets on your worn shirt & pants"
+    - "<yellow>/swag repair<gray> - repair worn clothes (near a Loom)"
+    - "<yellow>/swag make [name]<gray> - publish your active draft"
+    - "<yellow>/swag lookbook [search]<gray> - browse published designs"
+    - "<yellow>/swag staff [search]<gray> - manage designs"
+  unknown-type: "<red>Valid types: %types%"
+  painting: "<gray>Canvas open. Hold right-click to draw. Use <yellow>LAYERS</yellow> or <yellow>TEST FIT</yellow> on the left map to preview."
+  not-painting: "<yellow>Open a draft on the canvas first."
+  no-space: "<red>You need 3 clear blocks in front of you (or above the Loom) to open the canvas."
+  draft-limit: "<red>You already have %max% drafts. Delete or publish one first."
+  draft-saved: "<gray>Saved draft <white>%name%</white> (%type%)."
   draft-deleted: "<yellow>Deleted draft <white>%name%</white>."
   draft-renamed: "<green>Renamed draft to <white>%name%</white>."
-  collection-updated: "<green>Set draft collection to <white>%collection%</white>."
-  draft-failed: "<red>Your draft could not be loaded. Please tell staff."
-  no-drafts: "<gray>You don't have any saved drafts yet. Sneak + Right-Click a Loom to start one."
-  loom-required: "<yellow>Stand within 5 blocks of a Loom (Sneak + Right-Click it) to use this station."
-  hex-picked: "<green>Selected custom color <white>%hex%</white>."
-  testfit-disabled: "<red>Test Fit temporary pack server is disabled in config.yml."
-  testfit-pushed: "<gold>Test Fit loaded! <gray>Check the real Armor Stand beside your board. Click TEST FIT again after edits to refresh."
-  name-too-long: "<red>Names must be 1–%max% characters."
-  coverage-too-low: "<red>Only %current%% of this garment is painted (minimum %min%% required to publish)."
-  publish-cooldown: "<yellow>Wait %seconds%s before publishing another design."
-  design-cap-reached: "<red>Reached the maximum of %max% active published designs. Remove an old one first."
-  corp-not-member: "<red>You are no longer an active member of that CityCorp business."
-  corp-no-tailor-perm: "<red>Your role in <gold>%brand%</gold> does not have the <white>Tailor Garments</white> permission."
-  corp-no-pattern-perm: "<red>Your role in <gold>%brand%</gold> does not have the <white>Print Master Patterns</white> permission."
-  insufficient-funds: "<red>You need at least %fee% to do that."
-  insufficient-corp-funds: "<red>%brand% needs at least %fee% in its corporate treasury."
-  missing-ingredients: "<red>Missing materials: <white>%missing%</white>."
-  tailored: "<green>Tailored <white>%name%</white> <gray>(%tier% · Edition %edition%)</gray>!"
-  pattern-printed: "<gold>Printed a <white>%uses%-use Master Pattern</white> for <white>%name%</white>!"
-  pattern-limited-blocked: "<red>Limited Edition designs are hand-tailored only and cannot print Master Patterns."
-  infusion-added: "<light_purple>Stitched <white>%infusion%</white> into <white>%name%</white>!"
-  infusion-slots-full: "<red>That garment already has the maximum number of infusions."
-  no-cargo-pockets: "<yellow>Equip a Shirt or Pants infused with <white>Cargo Pockets</white> to use /swag pockets."
-  pockets-busy: "<red>Those Cargo Pockets are already open."
-  pocket-item-blocked: "<red>Containers, backpacks, and garments cannot be placed inside Cargo Pockets."
-  pocket-garment-frayed: "<red>That garment is at 0% Condition (Frayed) — you can withdraw items, but must Steam Repair it at a Loom before adding more."
-  garment-frayed: "<yellow>Your <white>%name%</white> has reached <red>0% Condition (Frayed)</red>! Perks are paused until Steam Repaired at a Loom."
-  steamed: "<aqua>Steam-pressed <white>%name%</white> back to <green>100% Crisp</green> Condition!"
-  already-crisp: "<gray>That garment is already at 100% Condition."
-  anti-tamper-cauldron: "<yellow>Tailored CitySwag garments have colorfast dyes and cannot be washed in a cauldron."
-  sold-out: "<red>%name% is a sold-out Limited Edition."
-  cannot-vote-own: "<gray>You cannot upvote your own design."
-  creating: "<gray>Registering your blueprint..."
-  created: "<green>Registered blueprint <white>%name%</white> under <gold>%brand%</gold>! Tailor physical copies at any Loom."
-  create-failed: "<red>That design could not be saved. Please tell staff."
-  pack-pending: "<gray>Staged to Nexo. Its global texture will sync on the next pack reload."
-  inventory-full: "<red>Make room in your inventory first."
-  copied: "<green>Minted an admin copy of <white>%name%</white>."
-  removed: "<yellow>Removed <white>%name%</white> by %designer%. Existing items revert to plain leather."
-  remove-failed: "<red>That design could not be removed."
-  no-designs: "<gray>No matching clothing designs found."
-  reloaded: "<green>CitySwag configuration reloaded."
+  collection-updated: "<green>Set collection to <white>%collection%</white>."
+  draft-failed: "<red>Could not load that draft."
+  no-drafts: "<gray>You don't have any saved drafts yet."
+  loom-required: "<yellow>Stand near a Loom to use this."
+  hex-picked: "<green>Color set to <white>%hex%</white>."
+  testfit-disabled: "<red>Test Fit is disabled right now."
+  testfit-pushed: "<gold>Test Fit loaded on the armor stand next to your canvas."
+  name-too-long: "<red>Name must be 1-%max% characters."
+  coverage-too-low: "<red>Only %current%% is painted (at least %min%% needed)."
+  publish-cooldown: "<yellow>Wait %seconds%s before publishing again."
+  design-cap-reached: "<red>You hit the limit of %max% active designs. Remove an old one first."
+  corp-not-member: "<red>You aren't in that company anymore."
+  corp-no-tailor-perm: "<red>Your role in <gold>%brand%</gold> needs the <white>Tailor Garments</white> permission."
+  corp-no-pattern-perm: "<red>Your role in <gold>%brand%</gold> needs the <white>Print Patterns</white> permission."
+  insufficient-funds: "<red>You need %fee%."
+  insufficient-corp-funds: "<red>%brand% needs at least %fee% in its company balance."
+  missing-ingredients: "<red>Missing: <white>%missing%</white>."
+  tailored: "<green>Crafted <white>%name%</white> <gray>(%tier%, %edition%)</gray>."
+  pattern-printed: "<gold>Printed a <white>%uses%-use Pattern</white> for <white>%name%</white>."
+  pattern-limited-blocked: "<red>Limited edition items can't have patterns printed."
+  infusion-added: "<green>Added <white>%infusion%</white> to <white>%name%</white>."
+  infusion-slots-full: "<red>This item already has the max number of upgrades."
+  no-cargo-pockets: "<yellow>You aren't wearing a shirt or pants with Cargo Pockets."
+  pockets-busy: "<red>Those pockets are already open."
+  pocket-item-blocked: "<red>You can't put containers, backpacks, or clothes inside pockets."
+  pocket-garment-frayed: "<red>This item is at 0% condition. Repair it at a Loom before adding items."
+  garment-frayed: "<yellow>Your <white>%name%</white> hit <red>0% condition</red>. Repair it at a Loom to restore its stats."
+  steamed: "<green>Repaired <white>%name%</white> to 100% condition."
+  already-crisp: "<gray>That item is already at 100% condition."
+  anti-tamper-cauldron: "<yellow>Custom clothes can't be washed in a cauldron."
+  sold-out: "<red>%name% is sold out."
+  cannot-vote-own: "<gray>You can't upvote your own design."
+  creating: "<gray>Publishing design..."
+  created: "<green>Published <white>%name%</white> (<gold>%brand%</gold>). You can craft it at a Loom."
+  create-failed: "<red>Could not save that design."
+  pack-pending: "<gray>Saved. Global textures will update on the next pack reload."
+  inventory-full: "<red>Your inventory is full."
+  copied: "<green>Spawned a copy of <white>%name%</white>."
+  removed: "<yellow>Removed <white>%name%</white> by %designer%."
+  remove-failed: "<red>Could not remove that design."
+  no-designs: "<gray>No designs found."
+  reloaded: "<green>CitySwag reloaded."
   item-lore:
-    - "<gold>%brand% <dark_gray>· <aqua>%collection%"
-    - "<gray>Edition <white>%edition% <dark_gray>· %tier_badge%"
-    - "<gray>Condition %condition_badge%"
-    - "<gray>Designed by <white>%designer%"
-    - "<dark_gray>%type% · %date% · ID %id%"
+    - "<gold>%brand% <dark_gray>/ <aqua>%collection%"
+    - "<gray>Edition <white>%edition% <dark_gray>| %tier_badge%"
+    - "<gray>Condition: %condition_badge%"
+    - "<gray>By <white>%designer%"
+    - "<dark_gray>%type% | %date%"

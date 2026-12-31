@@ -128,10 +128,9 @@ public final class GarmentItem {
     }
 
     public static String formatConditionBadge(int pct) {
-        if (pct >= 80) return "<green>" + pct + "% Crisp";
-        if (pct >= 50) return "<dark_green>" + pct + "% Good";
-        if (pct > 0) return "<yellow>" + pct + "% Creased <dark_gray>(50% Perks)";
-        return "<red>0% Frayed <dark_gray>(Steam at Loom)";
+        if (pct >= 50) return "<green>" + pct + "%";
+        if (pct > 0) return "<yellow>" + pct + "% (Worn)";
+        return "<red>0% (Worn Out)";
     }
 
     public static List<String> getInfusionIds(ItemStack stack) {
@@ -246,8 +245,8 @@ public final class GarmentItem {
         data.set(key("pocket_used"), PersistentDataType.INTEGER, pocketUsed);
 
         String editionStr = maxEditions > 0
-                ? ("#" + edition + " of " + maxEditions)
-                : ("#" + edition + " (Unlimited)");
+                ? ("#" + edition + "/" + maxEditions)
+                : ("#" + edition);
         String dateStr = CitySwag.getDesignManager().formatDate(designedAt);
 
         List<String> template = Configuration.getConfig().getStringList("lang.item-lore");
@@ -406,15 +405,14 @@ public final class GarmentItem {
         int uses = pdc.getOrDefault(key("pattern_uses"), PersistentDataType.INTEGER, 16);
         int max = pdc.getOrDefault(key("pattern_max_uses"), PersistentDataType.INTEGER, 16);
 
-        meta.displayName(Text.mini("<gold><bold>Master Pattern: <white>" + Text.escape(name)));
+        meta.displayName(Text.mini("<gold>Pattern: <white>" + Text.escape(name)));
         meta.lore(List.of(
-                Text.mini("<gold>" + Text.escape(brand) + " <dark_gray>· <gray>" + slot),
-                Text.mini("<gray>Remaining Runs: <aqua>" + uses + "/" + max + " garments"),
+                Text.mini("<gray>Brand: <gold>" + Text.escape(brand) + " <dark_gray>(" + slot + ")"),
+                Text.mini("<gray>Uses left: <aqua>" + uses + "/" + max),
                 Component.empty(),
-                Text.mini("<gray>Hold in your inventory at any <yellow>Loom</yellow>"),
-                Text.mini("<gray>to tailor copies with raw materials, or"),
-                Text.mini("<gray>load into an automated Garment Factory."),
-                Text.mini("<dark_gray>Blueprint ID " + Text.escape(id))
+                Text.mini("<gray>Keep in your inventory to craft"),
+                Text.mini("<gray>this item at a Loom."),
+                Text.mini("<dark_gray>ID: " + Text.escape(id))
         ));
         stack.setItemMeta(meta);
     }

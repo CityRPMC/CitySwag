@@ -44,9 +44,9 @@ public final class CityCorpHook {
             FileConfiguration ccConfig = (FileConfiguration) cfgClass.getMethod("getConfig").invoke(null);
             if (ccConfig != null) {
                 injectPermConfig(ccConfig, PERM_TAILOR_GARMENTS, "Tailor Garments",
-                        "Allow employees in this role to tailor physical clothing from brand blueprints.");
-                injectPermConfig(ccConfig, PERM_PRINT_PATTERNS, "Print Master Patterns",
-                        "Allow employees in this role to print 16-use Master Patterns for factory & Loom tailoring.");
+                        "Craft clothes from company designs.");
+                injectPermConfig(ccConfig, PERM_PRINT_PATTERNS, "Print Patterns",
+                        "Print 16-use patterns from company designs.");
             }
 
             // 2. Instantiate CorpPermission(String id, Class<T> type) if not yet registered
@@ -58,12 +58,12 @@ public final class CityCorpHook {
             if (!reg.containsKey(PERM_TAILOR_GARMENTS)) {
                 Object p = ctor.newInstance(PERM_TAILOR_GARMENTS, Void.class);
                 ensurePermLabels(permClass, p, "Tailor Garments",
-                        "Allow employees in this role to tailor physical clothing from brand blueprints.");
+                        "Craft clothes from company designs.");
             }
             if (!reg.containsKey(PERM_PRINT_PATTERNS)) {
                 Object p = ctor.newInstance(PERM_PRINT_PATTERNS, Void.class);
-                ensurePermLabels(permClass, p, "Print Master Patterns",
-                        "Allow employees in this role to print 16-use Master Patterns for factory & Loom tailoring.");
+                ensurePermLabels(permClass, p, "Print Patterns",
+                        "Print 16-use patterns from company designs.");
             }
             return true;
         } catch (Throwable ignored) {

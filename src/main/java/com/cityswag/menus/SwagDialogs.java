@@ -15,7 +15,6 @@ import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.input.SingleOptionDialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
@@ -27,8 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Native Paper 26.2+ Minecraft Dialog forms replacing all legacy chat text prompts.
- * Immune to chat plugins (RoseChat / FreedomChat / CommandPrompter) and always navigates cleanly.
+ * Paper 26.2+ dialogs for hex colors, draft editing, publishing, and search filters.
  */
 public final class SwagDialogs {
 
@@ -39,7 +37,6 @@ public final class SwagDialogs {
 
     private SwagDialogs() {}
 
-    /** Opens a dialog cleanly on the next server tick after closing any open Chest GUI. */
     private static void present(Player player, Dialog dialog) {
         Bukkit.getScheduler().runTask(CitySwag.getInstance(), () -> {
             if (!player.isOnline()) return;
@@ -66,7 +63,7 @@ public final class SwagDialogs {
         return value.length() > maxLen ? value.substring(0, maxLen) : value;
     }
 
-    // ---- 1. Studio #HEX Custom Brush Color Dialog ----
+    // ---- 1. Custom Hex Color ----
 
     public static void openHexColor(Player player, PaintSession session, String initialInput, String errorNotice) {
         session.setDialogOpen(true);
@@ -78,24 +75,24 @@ public final class SwagDialogs {
             bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 240));
         }
         bodies.add(DialogBody.plainMessage(Text.mini(
-                "<gray>Active color: <color:" + currentHex.toLowerCase() + ">■</color> <white>" + currentHex
-                        + "</white>\n<gray>Enter any 6-digit RGB hex value (e.g. <white>#E63946</white>)."), 240));
+                "<gray>Current: <color:" + currentHex.toLowerCase() + ">■</color> <white>" + currentHex
+                        + "</white>\n<gray>Enter a 6-digit hex code like <white>#E63946</white>."), 240));
 
         List<DialogInput> inputs = List.of(
-                DialogInput.text("hex_color", Text.mini("<white>Hex Color (#RRGGBB)"))
+                DialogInput.text("hex_color", Text.mini("<white>Hex Color"))
                         .width(200)
                         .maxLength(7)
                         .initial(prefill)
                         .build()
         );
 
-        ActionButton apply = actionBtn("<green>Apply Color", "<gray>Select this custom brush color", 120, (view, aud) -> {
+        ActionButton apply = actionBtn("<green>Apply", "", 115, (view, aud) -> {
             if (!player.isOnline()) return;
             String raw = view.getText("hex_color");
             Integer argb = Text.parseHexArgb(raw == null ? "" : raw.trim());
             if (argb == null) {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
-                openHexColor(player, session, raw, "Invalid hex color. Use 6 hex digits like #E63946.");
+                openHexColor(player, session, raw, "Use 6 hex digits (example: #E63946).");
                 return;
             }
             session.setDialogOpen(false);
@@ -109,7 +106,7 @@ public final class SwagDialogs {
             Text.send(player, "hex-picked", "%hex%", Text.toHex(argb));
         });
 
-        ActionButton back = actionBtn("<gray>← Back to Studio", "<gray>Return to your 3-map canvas", 120, (view, aud) -> {
+        ActionButton back = actionBtn("<gray>Back", "", 115, (view, aud) -> {
             session.setDialogOpen(false);
             if (player.isOnline()) {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
@@ -117,7 +114,7 @@ public final class SwagDialogs {
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<gold><bold>Custom Brush Color"))
+                .base(DialogBase.builder(Text.mini("<gold>Custom Color"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)
@@ -128,7 +125,7 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
-    // ---- 2. Edit Saved Draft (Name + Outfit Collection in One Dialog) ----
+    // ---- 2. Edit Draft ----
 
     public static void openEditDraft(Player player, Draft draft, String errorNotice) {
         int maxName = Configuration.getConfig().getInt("settings.max-name-length", 32);
@@ -137,7 +134,7 @@ public final class SwagDialogs {
         ItemStack previewIcon = SwagGui.leatherItem(
                 draft.getGarment().leatherMaterial,
                 draft.getPainting().dominantRgb(),
-                "<white><bold>" + Text.escape(draft.getName())
+                "<white>" + Text.escape(draft.getName())
         );
 
         List<DialogBody> bodies = new ArrayList<>();
@@ -146,25 +143,24 @@ public final class SwagDialogs {
         }
         bodies.add(DialogBody.item(previewIcon)
                 .description(DialogBody.plainMessage(Text.mini(
-                        "<gray>Slot: <white>" + draft.getGarment().title()
-                                + " <dark_gray>(" + covPct + "% painted)"), 200))
+                        "<gray>" + draft.getGarment().title() + " <dark_gray>(" + covPct + "% painted)"), 200))
                 .showTooltip(false)
                 .build());
 
         List<DialogInput> inputs = List.of(
-                DialogInput.text("draft_name", Text.mini("<white>Draft Name"))
+                DialogInput.text("draft_name", Text.mini("<white>Name"))
                         .width(220)
                         .maxLength(maxName)
                         .initial(clamp(draft.getName(), maxName))
                         .build(),
-                DialogInput.text("collection", Text.mini("<aqua>Outfit Collection <gray>(groups 4-piece sets)"))
+                DialogInput.text("collection", Text.mini("<aqua>Collection"))
                         .width(220)
                         .maxLength(24)
                         .initial(clamp(draft.getCollection(), 24))
                         .build()
         );
 
-        ActionButton save = actionBtn("<green>Save Draft", "<gray>Save name & collection", 125, (view, aud) -> {
+        ActionButton save = actionBtn("<green>Save", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
             Draft live = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), draft.getId());
             if (live == null) {
@@ -175,7 +171,7 @@ public final class SwagDialogs {
             String cleanName = rawName == null ? "" : rawName.trim();
             if (cleanName.isEmpty() || cleanName.length() > maxName) {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
-                openEditDraft(player, live, "Draft name must be 1–" + maxName + " characters.");
+                openEditDraft(player, live, "Name must be 1-" + maxName + " characters.");
                 return;
             }
             String rawColl = view.getText("collection");
@@ -188,14 +184,14 @@ public final class SwagDialogs {
             CitySwag.getMenuManager().openDrafts(player);
         });
 
-        ActionButton back = actionBtn("<yellow>← Back to Drafts", "<gray>Discard changes and return", 125, (view, aud) -> {
+        ActionButton back = actionBtn("<yellow>Back", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
             CitySwag.getMenuManager().openDrafts(player);
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<aqua><bold>Edit Clothing Draft"))
+                .base(DialogBase.builder(Text.mini("<aqua>Edit Draft"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)
@@ -206,26 +202,26 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
-    // ---- 3. Confirm Draft Deletion Dialog ----
+    // ---- 3. Delete Draft ----
 
     public static void openConfirmDeleteDraft(Player player, Draft draft) {
         ItemStack icon = SwagGui.leatherItem(
                 draft.getGarment().leatherMaterial,
                 draft.getPainting().dominantRgb(),
-                "<white><bold>" + Text.escape(draft.getName())
+                "<white>" + Text.escape(draft.getName())
         );
 
         List<DialogBody> bodies = List.of(
                 DialogBody.item(icon)
                         .description(DialogBody.plainMessage(Text.mini(
-                                "<white><bold>" + Text.escape(draft.getName()) + "</bold>\n<gray>"
-                                        + draft.getGarment().title() + " · " + Text.escape(draft.getCollection())), 200))
+                                "<white>" + Text.escape(draft.getName()) + "\n<gray>"
+                                        + draft.getGarment().title() + " / " + Text.escape(draft.getCollection())), 200))
                         .showTooltip(false)
                         .build(),
-                DialogBody.plainMessage(Text.mini("<red>Delete this draft permanently? This cannot be undone."), 240)
+                DialogBody.plainMessage(Text.mini("<red>Delete this draft? This can't be undone."), 240)
         );
 
-        ActionButton confirm = actionBtn("<red>Delete Draft", "<red>Permanently delete this draft", 125, (view, aud) -> {
+        ActionButton confirm = actionBtn("<red>Delete", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
             CitySwag.getDatabaseManager().deleteDraft(player.getUniqueId(), draft.getId());
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 0.8f);
@@ -233,14 +229,14 @@ public final class SwagDialogs {
             CitySwag.getMenuManager().openDrafts(player);
         });
 
-        ActionButton back = actionBtn("<yellow>← Keep Draft", "<gray>Return to My Drafts", 125, (view, aud) -> {
+        ActionButton back = actionBtn("<yellow>Back", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
             CitySwag.getMenuManager().openDrafts(player);
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<red><bold>Delete Clothing Draft?"))
+                .base(DialogBase.builder(Text.mini("<red>Delete Draft?"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)
@@ -250,7 +246,7 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
-    // ---- 4. Publish Blueprint Details Dialog (Name, Brand, Collection, Edition Cap) ----
+    // ---- 4. Publish Design Details ----
 
     public static void openPublishDetails(Player player, PublishForm form, Runnable onBack, String backLabel, String errorNotice) {
         int maxName = Configuration.getConfig().getInt("settings.max-name-length", 32);
@@ -269,13 +265,13 @@ public final class SwagDialogs {
         List<SingleOptionDialogInput.OptionEntry> brandOptions = new ArrayList<>();
         brandOptions.add(SingleOptionDialogInput.OptionEntry.create(
                 "0",
-                Text.mini("<white>Independent <gray>(Personal Designer)"),
+                Text.mini("<white>Independent"),
                 activeCorpId == 0L
         ));
         for (CityCorpHook.CorpSummary corp : corps) {
             brandOptions.add(SingleOptionDialogInput.OptionEntry.create(
                     String.valueOf(corp.id()),
-                    Text.mini("<gold>" + Text.escape(corp.name()) + " <dark_gray>(Corp #" + corp.id() + ")"),
+                    Text.mini("<gold>" + Text.escape(corp.name())),
                     activeCorpId == corp.id()
             ));
         }
@@ -283,7 +279,7 @@ public final class SwagDialogs {
         ItemStack icon = SwagGui.leatherItem(
                 form.getDraft().getGarment().leatherMaterial,
                 form.getDraft().getPainting().dominantRgb(),
-                "<white><bold>" + Text.escape(form.getName())
+                "<white>" + Text.escape(form.getName())
         );
 
         List<DialogBody> bodies = new ArrayList<>();
@@ -292,13 +288,13 @@ public final class SwagDialogs {
         }
         bodies.add(DialogBody.item(icon)
                 .description(DialogBody.plainMessage(Text.mini(
-                        "<gray>Garment: <white>" + form.getDraft().getGarment().title()
-                                + " <dark_gray>· <gray>Coverage: <white>" + covPct + "%"), 210))
+                        "<gray>" + form.getDraft().getGarment().title()
+                                + " <dark_gray>(" + covPct + "% painted)"), 210))
                 .showTooltip(false)
                 .build());
 
         List<DialogInput> inputs = List.of(
-                DialogInput.text("design_name", Text.mini("<white>Garment Name"))
+                DialogInput.text("design_name", Text.mini("<white>Name"))
                         .width(240)
                         .maxLength(maxName)
                         .initial(clamp(form.getName(), maxName))
@@ -306,19 +302,19 @@ public final class SwagDialogs {
                 DialogInput.singleOption("brand", Text.mini("<gold>Brand"), brandOptions)
                         .width(240)
                         .build(),
-                DialogInput.text("collection", Text.mini("<aqua>Collection / Season"))
+                DialogInput.text("collection", Text.mini("<aqua>Collection"))
                         .width(240)
                         .maxLength(24)
                         .initial(clamp(form.getCollection(), 24))
                         .build(),
-                DialogInput.text("max_editions", Text.mini("<light_purple>Edition Cap <gray>(0 = Unlimited, 1–" + maxCap + " = Limited)"))
+                DialogInput.text("max_editions", Text.mini("<light_purple>Max Copies <gray>(0 = Unlimited, 1-" + maxCap + ")"))
                         .width(240)
                         .maxLength(6)
                         .initial(String.valueOf(Math.max(0, form.getMaxEditions())))
                         .build()
         );
 
-        ActionButton save = actionBtn("<green>Save Details", "<gray>Apply changes and return to Publish menu", 130, (view, aud) -> {
+        ActionButton save = actionBtn("<green>Save", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
 
             String rawName = view.getText("design_name");
@@ -352,7 +348,7 @@ public final class SwagDialogs {
             if (cleanName.isEmpty() || cleanName.length() > maxName) {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
                 openPublishDetails(player, form, onBack, backLabel,
-                        "Garment name must be 1–" + maxName + " characters.");
+                        "Name must be 1-" + maxName + " characters.");
                 return;
             }
             form.setName(cleanName);
@@ -367,7 +363,7 @@ public final class SwagDialogs {
             if (parsedEditions < 0 || parsedEditions > maxCap) {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
                 openPublishDetails(player, form, onBack, backLabel,
-                        "Edition cap must be a whole number from 0 (Unlimited) to " + maxCap + ".");
+                        "Enter a whole number from 0 to " + maxCap + ".");
                 return;
             }
             form.setMaxEditions(parsedEditions);
@@ -376,14 +372,14 @@ public final class SwagDialogs {
             CitySwag.getMenuManager().openPublish(player, form, onBack, backLabel);
         });
 
-        ActionButton back = actionBtn("<yellow>← Back", "<gray>Return to Publish menu", 130, (view, aud) -> {
+        ActionButton back = actionBtn("<yellow>Back", "", 120, (view, aud) -> {
             if (!player.isOnline()) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
             CitySwag.getMenuManager().openPublish(player, form, onBack, backLabel);
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<gold><bold>Edit Blueprint Details"))
+                .base(DialogBase.builder(Text.mini("<gold>Design Details"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)
@@ -394,24 +390,24 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
-    // ---- 5. Lookbook Search / Filter Dialog ----
+    // ---- 5. Lookbook Search ----
 
     public static void openLookbookSearch(Player player, String currentFilter, boolean sortByVotes, int currentPage) {
         List<DialogBody> bodies = List.of(
                 DialogBody.plainMessage(Text.mini(
-                        "<gray>Search by <white>Brand</white>, <white>Designer</white>, <white>Collection</white>, or <white>Garment Name</white>.\n"
-                                + "<dark_gray>Leave blank to show all published designs."), 240)
+                        "<gray>Search by name, brand, collection, or designer.\n"
+                                + "<dark_gray>Leave blank to show everything."), 240)
         );
 
         List<DialogInput> inputs = List.of(
-                DialogInput.text("search_query", Text.mini("<white>Search Lookbook"))
+                DialogInput.text("search_query", Text.mini("<white>Search"))
                         .width(230)
                         .maxLength(32)
                         .initial(clamp(currentFilter == null ? "" : currentFilter, 32))
                         .build()
         );
 
-        ActionButton search = actionBtn("<aqua>Search", "<gray>Filter Lookbook results", 120, (view, aud) -> {
+        ActionButton search = actionBtn("<aqua>Search", "", 115, (view, aud) -> {
             if (!player.isOnline()) return;
             String raw = view.getText("search_query");
             String nextFilter = (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("all")) ? null : raw.trim();
@@ -419,14 +415,14 @@ public final class SwagDialogs {
             CitySwag.getMenuManager().openLookbook(player, nextFilter, sortByVotes, 0);
         });
 
-        ActionButton back = actionBtn("<yellow>← Back to Lookbook", "<gray>Return without changing filter", 140, (view, aud) -> {
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
             if (!player.isOnline()) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
             CitySwag.getMenuManager().openLookbook(player, currentFilter, sortByVotes, currentPage);
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<aqua><bold>Search Public Lookbook"))
+                .base(DialogBase.builder(Text.mini("<aqua>Search Lookbook"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)
@@ -437,24 +433,24 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
-    // ---- 6. Staff Moderation Search / Filter Dialog ----
+    // ---- 6. Staff Search ----
 
     public static void openStaffSearch(Player player, String currentFilter, int currentPage) {
         List<DialogBody> bodies = List.of(
                 DialogBody.plainMessage(Text.mini(
-                        "<gray>Filter by <white>Designer</white>, <white>Brand</white>, <white>Name</white>, or <white>Design ID</white>.\n"
-                                + "<dark_gray>Leave blank to show all active designs."), 240)
+                        "<gray>Filter by designer, brand, name, or ID.\n"
+                                + "<dark_gray>Leave blank to show all."), 240)
         );
 
         List<DialogInput> inputs = List.of(
-                DialogInput.text("search_query", Text.mini("<white>Search Filter"))
+                DialogInput.text("search_query", Text.mini("<white>Filter"))
                         .width(230)
                         .maxLength(32)
                         .initial(clamp(currentFilter == null ? "" : currentFilter, 32))
                         .build()
         );
 
-        ActionButton search = actionBtn("<gold>Apply Filter", "<gray>Filter moderation list", 120, (view, aud) -> {
+        ActionButton search = actionBtn("<gold>Search", "", 115, (view, aud) -> {
             if (!player.isOnline()) return;
             String raw = view.getText("search_query");
             String nextFilter = (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("all")) ? null : raw.trim();
@@ -462,14 +458,14 @@ public final class SwagDialogs {
             CitySwag.getMenuManager().openStaff(player, nextFilter, 0);
         });
 
-        ActionButton back = actionBtn("<yellow>← Back to Staff Menu", "<gray>Return without changing filter", 145, (view, aud) -> {
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
             if (!player.isOnline()) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
             CitySwag.getMenuManager().openStaff(player, currentFilter, currentPage);
         });
 
         Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Text.mini("<gold><bold>Filter Staff Moderation"))
+                .base(DialogBase.builder(Text.mini("<gold>Filter Designs"))
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(bodies)

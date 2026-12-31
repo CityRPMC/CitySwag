@@ -38,14 +38,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Native GUI manager handling the Loom Clothing Atelier, Starter Preset Picker,
- * Multi-Slot Saved Drafts, Outfit Layer Picker, Blueprint Publishing,
- * Phase 3 1-Click Tailoring Bench, Infusion Retrofitting, Steam Repair,
- * Public Lookbook, and Staff Moderation.
+ * GUI manager for the Loom menu, templates, drafts, preview layers, publishing,
+ * tailoring, upgrades, repairs, lookbook, and staff tools.
  */
 public class MenuManager extends Manager implements Listener {
 
-    /** Locates a specific CitySwag garment in a player's worn armor or main storage slots. */
     public record LocatedGarment(boolean worn, EquipmentSlot armorSlot, int storageIndex, String garmentUuid) {
         public ItemStack resolve(Player player) {
             PlayerInventory inv = player.getInventory();
@@ -102,10 +99,10 @@ public class MenuManager extends Manager implements Listener {
         return false;
     }
 
-    // ---- 1. Loom Clothing Atelier Hub (Design Studio + Tailoring & Care) ----
+    // ---- 1. Main Loom Menu ----
 
     public void openAtelier(Player player) {
-        String title = Configuration.getGuis().getString("atelier.title", "<dark_gray>Clothing Atelier");
+        String title = Configuration.getGuis().getString("atelier.title", "<dark_gray>Clothing Studio");
         SwagGui gui = new SwagGui(4, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -115,90 +112,85 @@ public class MenuManager extends Manager implements Listener {
         int tailorableCount = CitySwag.getTailorManager().listTailorableDesigns(player).size();
 
         if (canDesign) {
-            gui.set(11, SwagGui.item(Material.BRUSH, "<gold><bold>New Clothing Draft",
-                    "<gray>Pick a starter silhouette (Beanie, Cap,",
-                    "<gray>T-Shirt, Hoodie, Shorts, Jeans, Sneakers)",
-                    "<gray>or start from a clear canvas.",
+            gui.set(11, SwagGui.item(Material.BRUSH, "<gold>New Draft",
+                    "<gray>Start a new piece from a template",
+                    "<gray>or a blank canvas.",
                     "",
-                    "<yellow>Click to choose a preset"), e -> {
+                    "<yellow>Click to pick a template"), e -> {
                 clickSound(player);
-                openPresets(player, () -> openAtelier(player), "Clothing Atelier");
+                openPresets(player, () -> openAtelier(player), "Menu");
             });
 
             gui.set(13, SwagGui.item(Material.WRITABLE_BOOK,
-                    "<aqua><bold>My Saved Drafts <gray>(" + draftCount + "/" + maxDrafts + ")",
-                    "<gray>Resume painting, edit name & collection,",
-                    "<gray>or register a finished blueprint.",
+                    "<aqua>Saved Drafts <gray>(" + draftCount + "/" + maxDrafts + ")",
+                    "<gray>Keep painting, rename, or publish",
+                    "<gray>your saved drafts.",
                     "",
-                    "<yellow>Click to view your drafts"), e -> {
+                    "<yellow>Click to open"), e -> {
                 clickSound(player);
                 openDrafts(player);
             });
         }
 
         gui.set(canDesign ? 15 : 13, SwagGui.leatherItem(Material.LEATHER_CHESTPLATE, 0xD4AC6E,
-                "<green><bold>Public Lookbook",
-                "<gray>Browse published clothing lines across",
-                "<gray>CityRP, filter by Brand, and upvote",
-                "<gray>your favorite designs.",
+                "<green>Lookbook",
+                "<gray>Browse published clothes, filter",
+                "<gray>by brand, and upvote designs.",
                 "",
-                "<yellow>Click to open Lookbook"), e -> {
+                "<yellow>Click to open"), e -> {
             clickSound(player);
             openLookbook(player, null, false, 0);
         });
 
-        // Row 2: Phase 3 Tailoring, Infusions, Cargo Pockets & Steam Repair
         gui.set(19, SwagGui.item(Material.SHEARS,
-                "<gold><bold>Tailor & Patterns <gray>(" + tailorableCount + ")",
-                "<gray>1-click tailor physical garments using",
-                "<gray>Standard, Refined, or Prime fabrics & dyes,",
-                "<gray>or print 16-use Master Patterns.",
+                "<gold>Tailor <gray>(" + tailorableCount + ")",
+                "<gray>Craft clothes from your designs",
+                "<gray>or print 16-use patterns.",
                 "",
-                "<yellow>Click to open Tailoring Catalog"), e -> {
+                "<yellow>Click to open"), e -> {
             if (!hasNearbyLoomOrBypass(player)) return;
             clickSound(player);
             openTailorCatalog(player, 0);
         });
 
         gui.set(21, SwagGui.item(Material.SMITHING_TABLE,
-                "<light_purple><bold>Stitch Infusions",
-                "<gray>Retrofit Cargo Pockets, Kevlar Padding,",
-                "<gray>Fleet Soles, Shock Cushion, Thermal, or",
-                "<gray>Hydro Weave into existing garments.",
+                "<aqua>Add Upgrades",
+                "<gray>Add pockets or linings to clothes",
+                "<gray>you already made.",
                 "",
-                "<yellow>Click to choose a garment"), e -> {
+                "<yellow>Click to pick an item"), e -> {
             if (!hasNearbyLoomOrBypass(player)) return;
             clickSound(player);
             openRetrofitPicker(player);
         });
 
         gui.set(23, SwagGui.item(Material.BUNDLE,
-                "<aqua><bold>Worn Cargo Pockets",
-                "<gray>Open the concealed interior pockets of",
-                "<gray>your currently worn Cargo Shirt & Pants.",
-                "<dark_gray>Shortcut: /swag pockets",
+                "<aqua>Pockets",
+                "<gray>Open pockets on your worn",
+                "<gray>shirt and pants.",
+                "<dark_gray>/swag pockets",
                 "",
-                "<yellow>Click to open Cargo Pockets"), e -> {
+                "<yellow>Click to open"), e -> {
             clickSound(player);
             CitySwag.getTailorManager().openWornPockets(player);
         });
 
         gui.set(25, SwagGui.item(Material.POTION,
-                "<aqua><bold>Steam & Press Repair",
-                "<gray>Restore worn, creased, or frayed garments",
-                "<gray>back to <green>100% Crisp</green> Condition.",
+                "<aqua>Repair Clothes",
+                "<gray>Restore worn clothes back",
+                "<gray>to 100% condition.",
                 "",
-                "<yellow>Click to steam garments"), e -> {
+                "<yellow>Click to open"), e -> {
             if (!hasNearbyLoomOrBypass(player)) return;
             clickSound(player);
             openSteamRepair(player);
         });
 
         if (player.hasPermission("cityswag.command.staff")) {
-            gui.set(27, SwagGui.item(Material.RECOVERY_COMPASS, "<red><bold>Staff Moderation",
-                    "<gray>Review or revoke published designs.",
+            gui.set(27, SwagGui.item(Material.RECOVERY_COMPASS, "<red>Staff Tools",
+                    "<gray>View or remove published designs.",
                     "",
-                    "<yellow>Click to open Staff Menu"), e -> {
+                    "<yellow>Click to open"), e -> {
                 clickSound(player);
                 openStaff(player, null, 0);
             });
@@ -212,14 +204,14 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 2. Starter Preset Picker ----
+    // ---- 2. Template Picker ----
 
     public void openPresets(Player player) {
-        openPresets(player, () -> openAtelier(player), "Clothing Atelier");
+        openPresets(player, () -> openAtelier(player), "Menu");
     }
 
     public void openPresets(Player player, Runnable onBack, String backLabel) {
-        String title = Configuration.getGuis().getString("presets.title", "<dark_gray>New Draft — Choose Starter");
+        String title = Configuration.getGuis().getString("presets.title", "<dark_gray>Pick a Template");
         SwagGui gui = new SwagGui(6, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -227,8 +219,8 @@ public class MenuManager extends Manager implements Listener {
         for (int r = 0; r < rows.length; r++) {
             Garment g = rows[r];
             int rowBase = (r + 1) * 9;
-            gui.set(rowBase + 1, SwagGui.item(Material.NAME_TAG, "<gold><bold>" + g.title() + "s",
-                    "<gray>Select a starter silhouette on the right."), null);
+            gui.set(rowBase + 1, SwagGui.item(Material.NAME_TAG, "<gold>" + g.title() + "s",
+                    "<gray>Pick a template on the right."), null);
 
             List<Preset> presets = Preset.forGarment(g);
             for (int i = 0; i < presets.size() && i < 5; i++) {
@@ -236,12 +228,12 @@ public class MenuManager extends Manager implements Listener {
                 gui.set(rowBase + 3 + i, SwagGui.leatherItem(
                         g.leatherMaterial,
                         preset.iconRgb(),
-                        "<white><bold>" + preset.title(),
+                        "<white>" + preset.title(),
                         List.of(
                                 "<gray>" + preset.description(),
                                 "<dark_gray>Slot: " + g.title(),
                                 "",
-                                "<yellow>Click to open 3-map studio"
+                                "<yellow>Click to start painting"
                         )
                 ), e -> {
                     player.closeInventory();
@@ -252,7 +244,7 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to " + backLabel), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to " + backLabel), e -> {
             clickSound(player);
             onBack.run();
         });
@@ -265,12 +257,12 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 3. Multi-Slot Saved Drafts Menu ----
+    // ---- 3. Saved Drafts ----
 
     public void openDrafts(Player player) {
         List<Draft> drafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
         int maxDrafts = CitySwag.getPaintManager().getMaxDraftSlots(player);
-        String rawTitle = Configuration.getGuis().getString("drafts.title", "<dark_gray>My Clothing Drafts (%count%/%max%)")
+        String rawTitle = Configuration.getGuis().getString("drafts.title", "<dark_gray>Saved Drafts (%count%/%max%)")
                 .replace("%count%", String.valueOf(drafts.size()))
                 .replace("%max%", String.valueOf(maxDrafts));
 
@@ -278,10 +270,8 @@ public class MenuManager extends Manager implements Listener {
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
         if (drafts.isEmpty()) {
-            gui.set(13, SwagGui.item(Material.BOOK, "<gray>No Saved Drafts Yet",
-                    "<dark_gray>You haven't started any clothing drafts.",
-                    "<gray>Click <gold>+ New Draft</gold> below to choose a",
-                    "<gray>starter silhouette and begin painting."), null);
+            gui.set(13, SwagGui.item(Material.BOOK, "<gray>No Saved Drafts",
+                    "<gray>Click <gold>New Draft</gold> below to start one."), null);
         }
 
         int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
@@ -290,20 +280,20 @@ public class MenuManager extends Manager implements Listener {
             String edited = CitySwag.getDesignManager().formatDate(draft.getUpdatedAt());
             int covPct = (int) Math.round(draft.getPainting().uvCoverage() * 100);
             List<String> lore = List.of(
-                    "<gray>Type: <white>" + draft.getGarment().title() + " <dark_gray>(" + covPct + "% painted)",
+                    "<gray>Slot: <white>" + draft.getGarment().title() + " <dark_gray>(" + covPct + "% painted)",
                     "<gray>Collection: <aqua>" + Text.escape(draft.getCollection()),
                     "<dark_gray>Edited " + edited,
                     "",
-                    "<yellow>Left-Click <gray>to paint on 3-map studio",
-                    "<aqua>Right-Click <gray>to edit Name & Collection",
-                    "<green>Shift + Left-Click <gray>to Publish blueprint",
-                    "<red>Shift + Right-Click <gray>to delete draft"
+                    "<yellow>Left-Click <gray>to paint",
+                    "<aqua>Right-Click <gray>to edit name & collection",
+                    "<green>Shift + Left-Click <gray>to publish",
+                    "<red>Shift + Right-Click <gray>to delete"
             );
 
             gui.set(slots[i], SwagGui.leatherItem(
                     draft.getGarment().leatherMaterial,
                     draft.getPainting().dominantRgb(),
-                    "<white><bold>" + Text.escape(draft.getName()),
+                    "<white>" + Text.escape(draft.getName()),
                     lore
             ), event -> {
                 ClickType click = event.getClick();
@@ -313,7 +303,7 @@ public class MenuManager extends Manager implements Listener {
                 } else if (click == ClickType.SHIFT_LEFT || click == ClickType.MIDDLE || click == ClickType.DROP) {
                     clickSound(player);
                     PublishForm form = CitySwag.getPaintManager().preparePublishForm(player, draft, null);
-                    openPublish(player, form, () -> openDrafts(player), "My Drafts");
+                    openPublish(player, form, () -> openDrafts(player), "Drafts");
                 } else if (click == ClickType.RIGHT) {
                     clickSound(player);
                     SwagDialogs.openEditDraft(player, draft, null);
@@ -326,15 +316,15 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
-        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
 
-        gui.set(31, SwagGui.item(Material.BRUSH, "<gold>+ New Draft",
-                "<gray>Start another piece of clothing."), e -> {
+        gui.set(31, SwagGui.item(Material.BRUSH, "<gold>New Draft",
+                "<gray>Start a new piece of clothing."), e -> {
             clickSound(player);
-            openPresets(player, () -> openDrafts(player), "My Drafts");
+            openPresets(player, () -> openDrafts(player), "Drafts");
         });
 
         gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
@@ -345,10 +335,10 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 4. Interactive Preview Outfit Layer Picker ----
+    // ---- 4. Preview Outfit Layers ----
 
     public void openOutfitLayers(Player player, PaintSession session) {
-        String title = Configuration.getGuis().getString("layers.title", "<dark_gray>Preview Outfit Layers");
+        String title = Configuration.getGuis().getString("layers.title", "<dark_gray>Preview Outfit");
         SwagGui gui = new SwagGui(6, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -361,9 +351,8 @@ public class MenuManager extends Manager implements Listener {
                 gui.set(rowBase + 1, SwagGui.withGlint(SwagGui.leatherItem(
                         slot.leatherMaterial,
                         session.getDraft().getPainting().dominantRgb(),
-                        "<gold><bold>Painting Now: <white>" + Text.escape(session.getDraft().getName()),
-                        "<gray>Slot: <white>" + slot.title(),
-                        "<green>● Live on center canvas"
+                        "<gold>Editing: <white>" + Text.escape(session.getDraft().getName()),
+                        "<gray>Slot: <white>" + slot.title()
                 ), true), null);
                 continue;
             }
@@ -373,8 +362,8 @@ public class MenuManager extends Manager implements Listener {
 
             gui.set(rowBase + 1, SwagGui.withGlint(SwagGui.item(
                     bareSelected ? Material.LIME_STAINED_GLASS_PANE : Material.LIGHT_GRAY_STAINED_GLASS_PANE,
-                    "<yellow><bold>Bare Skin (" + slot.title() + ")",
-                    bareSelected ? "<green>● Shown in preview" : "<gray>Click to hide " + slot.id() + " layer"
+                    "<yellow>None (" + slot.title() + ")",
+                    bareSelected ? "<green>Selected" : "<gray>Click to hide " + slot.id()
             ), bareSelected), e -> {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
                 session.setOutfitLayer(slot, null);
@@ -387,14 +376,13 @@ public class MenuManager extends Manager implements Listener {
                 boolean selected = opt.sourceKey().equals(activeKey);
                 List<String> lore = List.of(
                         "<gray>" + Text.escape(opt.subtitle()),
-                        "<dark_gray>Slot: " + slot.title(),
                         "",
-                        selected ? "<green>● Shown in preview" : "<yellow>Click to preview on mannequin"
+                        selected ? "<green>Selected" : "<yellow>Click to preview"
                 );
                 gui.set(rowBase + 2 + i, SwagGui.withGlint(SwagGui.leatherItem(
                         slot.leatherMaterial,
                         opt.dominantRgb(),
-                        "<white><bold>" + Text.escape(opt.label()),
+                        "<white>" + Text.escape(opt.label()),
                         lore
                 ), selected), e -> {
                     player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.7f, 1.15f);
@@ -404,30 +392,26 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Studio",
-                "<gray>Return to your 3-map studio canvas."), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Canvas"), e -> {
             clickSound(player);
             player.closeInventory();
         });
 
-        gui.set(47, SwagGui.item(Material.SPONGE, "<yellow>Solo View (Hide Other Slots)",
-                "<gray>Show only the piece you're currently",
-                "<gray>painting over your bare skin."), e -> {
+        gui.set(47, SwagGui.item(Material.SPONGE, "<yellow>Hide Other Pieces",
+                "<gray>Only show the item you are painting."), e -> {
             clickSound(player);
             session.clearOtherLayers();
             openOutfitLayers(player, session);
         });
 
-        gui.set(49, SwagGui.item(Material.EMERALD, "<green><bold>Done (Back to Studio)",
-                "<gray>Your left Preview Map and TEST FIT",
-                "<gray>will show these selected layers."), e -> {
+        gui.set(49, SwagGui.item(Material.EMERALD, "<green>Done"), e -> {
             clickSound(player);
             player.closeInventory();
         });
 
-        gui.set(51, SwagGui.item(Material.ARMOR_STAND, "<aqua>Auto-Fill Latest Outfit",
-                "<gray>Equip your latest saved drafts or",
-                "<gray>published pieces across all slots."), e -> {
+        gui.set(51, SwagGui.item(Material.ARMOR_STAND, "<aqua>Fill From Latest",
+                "<gray>Preview your latest drafts or items",
+                "<gray>on the other slots."), e -> {
             player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.7f, 1.1f);
             session.applyOutfit(CitySwag.getPaintManager().resolveDefaultOutfit(player, session.getDraft()));
             openOutfitLayers(player, session);
@@ -441,19 +425,19 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 5. Phase 2 Publish Blueprint Menu ----
+    // ---- 5. Publish Design Menu ----
 
     public void openPublish(Player player, PublishForm form) {
         boolean hasStudio = CitySwag.getPaintManager().getSession(player.getUniqueId()) != null;
         if (hasStudio) {
-            openPublish(player, form, player::closeInventory, "Studio");
+            openPublish(player, form, player::closeInventory, "Canvas");
         } else {
-            openPublish(player, form, () -> openDrafts(player), "My Drafts");
+            openPublish(player, form, () -> openDrafts(player), "Drafts");
         }
     }
 
     public void openPublish(Player player, PublishForm form, Runnable onBack, String backLabel) {
-        String title = Configuration.getGuis().getString("publish.title", "<dark_gray>Publish Clothing Blueprint");
+        String title = Configuration.getGuis().getString("publish.title", "<dark_gray>Publish Design");
         SwagGui gui = new SwagGui(3, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -470,35 +454,33 @@ public class MenuManager extends Manager implements Listener {
         }
 
         gui.set(10, SwagGui.item(Material.NAME_TAG,
-                "<aqua><bold>Name: <white>" + Text.escape(form.getName()),
-                "<gray>Garment Type: <white>" + form.getDraft().getGarment().title(),
+                "<aqua>Name: <white>" + Text.escape(form.getName()),
+                "<gray>Type: <white>" + form.getDraft().getGarment().title(),
                 "",
-                "<yellow>Click to edit in dialog"), e -> {
+                "<yellow>Click to edit"), e -> {
             clickSound(player);
             SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
         });
 
         List<String> brandLore = new ArrayList<>();
         if (form.isCorporate()) {
-            brandLore.add("<gray>Publishing under CityCorp business:");
-            brandLore.add("<gold>● " + Text.escape(form.getBrandName()) + " <dark_gray>(Corp #" + form.getCorpId() + ")");
-            brandLore.add("<gray>Employees granted <white>Tailor Garments</white> in");
-            brandLore.add("<gray>/corp roles can tailor this blueprint.");
+            brandLore.add("<gray>Company: <gold>" + Text.escape(form.getBrandName()));
+            brandLore.add("<gray>Members with <white>Tailor Garments</white>");
+            brandLore.add("<gray>in /corp can craft this design.");
         } else {
-            brandLore.add("<gray>Publishing as an <white>Independent</white> designer.");
-            brandLore.add("<gray>Only you (or Master Pattern holders) can tailor copies.");
+            brandLore.add("<gray>Personal design.");
+            brandLore.add("<gray>Only you (or pattern holders) can craft it.");
         }
         brandLore.add("");
         if (playerCorps.isEmpty()) {
-            brandLore.add("<dark_gray>Join or create a /corp to publish under a company.");
-            brandLore.add("<yellow>Click to edit Blueprint Details");
+            brandLore.add("<yellow>Click to edit details");
         } else {
-            brandLore.add("<yellow>Left-Click <gray>to cycle Brand (" + (playerCorps.size() + 1) + " options)");
-            brandLore.add("<yellow>Right-Click <gray>to open Blueprint Details dialog");
+            brandLore.add("<yellow>Left-Click <gray>to switch brand");
+            brandLore.add("<yellow>Right-Click <gray>to edit details");
         }
 
         gui.set(11, SwagGui.item(form.isCorporate() ? Material.GOLD_BLOCK : Material.GOLD_INGOT,
-                "<gold><bold>Brand: <white>" + Text.escape(form.getBrandName()),
+                "<gold>Brand: <white>" + Text.escape(form.getBrandName()),
                 brandLore), event -> {
             clickSound(player);
             if (playerCorps.isEmpty() || event.getClick() == ClickType.RIGHT) {
@@ -527,25 +509,25 @@ public class MenuManager extends Manager implements Listener {
         });
 
         gui.set(12, SwagGui.item(Material.BOOK,
-                "<yellow><bold>Collection: <white>" + Text.escape(form.getCollection()),
-                "<gray>Groups matching pieces together in the",
-                "<gray>Lookbook and 4-piece Collection Synergy (+10%).",
+                "<yellow>Collection: <white>" + Text.escape(form.getCollection()),
+                "<gray>Groups matching 4-piece outfits",
+                "<gray>for a +10% set bonus.",
                 "",
-                "<yellow>Click to edit in dialog"), e -> {
+                "<yellow>Click to edit"), e -> {
             clickSound(player);
             SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
         });
 
         String edTitle = form.isLimitedEdition()
-                ? (form.getMaxEditions() + " Copies (Hand-Tailored Only)")
-                : "Unlimited (Master Pattern & Factory Eligible)";
+                ? (form.getMaxEditions() + " max copies")
+                : "Unlimited";
         gui.set(13, SwagGui.item(Material.AMETHYST_SHARD,
-                "<light_purple><bold>Editions: <white>" + edTitle,
-                "<gray>Limited Editions stamp <white>#1 of N</white> on each",
-                "<gray>piece and cannot print Master Patterns.",
+                "<light_purple>Copies: <white>" + edTitle,
+                "<gray>Limited items track edition numbers",
+                "<gray>and can't have patterns printed.",
                 "",
-                "<yellow>Left-Click <gray>to set Limited Edition cap",
-                "<yellow>Right-Click <gray>to reset to Unlimited"), event -> {
+                "<yellow>Left-Click <gray>to set max copies",
+                "<yellow>Right-Click <gray>for Unlimited"), event -> {
             clickSound(player);
             if (event.getClick() == ClickType.RIGHT) {
                 form.setMaxEditions(0);
@@ -568,21 +550,19 @@ public class MenuManager extends Manager implements Listener {
                 : Configuration.getConfig().getInt("settings.publishing.max-designs-per-player", 25);
 
         List<String> pubLore = new ArrayList<>();
-        pubLore.add("<gray>Painted Coverage: " + (covOk ? "<green>" : "<red>")
+        pubLore.add("<gray>Painted: " + (covOk ? "<green>" : "<red>")
                 + Math.round(curCov * 100) + "% <dark_gray>(min " + Math.round(minCov * 100) + "%)");
-        pubLore.add("<gray>Active Designs: <white>" + activeCount + "/" + maxDesigns);
+        pubLore.add("<gray>Design Slots: <white>" + activeCount + "/" + maxDesigns);
         if (fee > 0) {
-            pubLore.add("<gray>Registration Fee: <gold>" + VaultHook.format(fee)
-                    + (form.isCorporate() ? " <dark_gray>(Corp Treasury)" : " <dark_gray>(Personal)"));
+            pubLore.add("<gray>Fee: <gold>" + VaultHook.format(fee));
         }
-        pubLore.add("<dark_gray>Tailor copies (including #1) at any Loom.");
         pubLore.add("");
         pubLore.add(covOk
-                ? "<green>Click to register blueprint!"
-                : "<red>Paint more of the garment before publishing.");
+                ? "<green>Click to publish"
+                : "<red>Paint more of the item first");
 
         gui.set(16, SwagGui.item(covOk ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK,
-                covOk ? "<green><bold>Confirm & Register Blueprint" : "<red><bold>More Coverage Needed",
+                covOk ? "<green>Publish Design" : "<red>Not Enough Painted",
                 pubLore), e -> {
             if (!covOk) {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
@@ -595,17 +575,14 @@ public class MenuManager extends Manager implements Listener {
             }
         });
 
-        gui.set(18, SwagGui.item(Material.ARROW, "<yellow>← Back to " + backLabel,
-                "<gray>Return without publishing yet."), e -> {
+        gui.set(18, SwagGui.item(Material.ARROW, "<yellow>Back to " + backLabel), e -> {
             clickSound(player);
             onBack.run();
         });
 
-        gui.set(22, SwagGui.item(Material.WRITABLE_BOOK, "<aqua>Edit All Details (Dialog)",
-                "<gray>Edit Name, Brand, Collection, and",
-                "<gray>Edition Cap together in one form.",
-                "",
-                "<yellow>Click to open dialog"), e -> {
+        gui.set(22, SwagGui.item(Material.WRITABLE_BOOK, "<aqua>Edit Details",
+                "<gray>Edit name, brand, collection, and",
+                "<gray>copy limit in one form."), e -> {
             clickSound(player);
             SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
         });
@@ -618,7 +595,7 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 6. Phase 3 Tailoring Catalog & 1-Click Tailoring Bench ----
+    // ---- 6. Tailoring List & Craft Menu ----
 
     public void openTailorCatalog(Player player, int page) {
         TailorManager tm = CitySwag.getTailorManager();
@@ -628,16 +605,14 @@ public class MenuManager extends Manager implements Listener {
         int maxPage = Math.max(0, (list.size() - 1) / perPage);
         int safePage = Math.clamp(page, 0, maxPage);
 
-        String rawTitle = Configuration.getGuis().getString("tailor-list.title", "<dark_gray>Tailoring Catalog · Page %page%")
+        String rawTitle = Configuration.getGuis().getString("tailor-list.title", "<dark_gray>Tailoring (%page%)")
                 .replace("%page%", (safePage + 1) + "/" + (maxPage + 1));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
 
         if (list.isEmpty()) {
-            gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK, "<yellow>No Tailorable Blueprints",
-                    "<gray>You can tailor blueprints when:",
-                    "<white>• <gray>You published an Independent design",
-                    "<white>• <gray>Your /corp role has <gold>Tailor Garments</gold> (or Owner)",
-                    "<white>• <gray>You hold a <gold>Master Pattern</gold> in your inventory"), null);
+            gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK, "<yellow>No Designs Available",
+                    "<gray>Publish a design, get the <gold>Tailor Garments</gold>",
+                    "<gray>role in /corp, or carry a <gold>Pattern</gold>."), null);
         }
 
         int start = safePage * perPage;
@@ -648,25 +623,25 @@ public class MenuManager extends Manager implements Listener {
             int patUses = patSlot >= 0 ? GarmentItem.getPatternUses(player.getInventory().getStorageContents()[patSlot]) : 0;
 
             String editionInfo = design.isLimitedEdition()
-                    ? ("<light_purple>Limited · " + design.getMintedCount() + "/" + design.getMaxEditions()
-                            + (design.isSoldOut() ? " <red>(SOLD OUT)" : ""))
-                    : ("<gray>Unlimited · " + design.getMintedCount() + " tailored");
+                    ? ("<light_purple>" + design.getMintedCount() + "/" + design.getMaxEditions()
+                            + (design.isSoldOut() ? " <red>(Sold Out)" : ""))
+                    : ("<gray>" + design.getMintedCount() + " crafted");
 
             List<String> lore = new ArrayList<>();
-            lore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>· <aqua>" + Text.escape(design.getCollection()));
-            lore.add("<gray>Slot: <white>" + design.getType().title() + " <dark_gray>· " + editionInfo);
-            lore.add(direct
-                    ? "<green>✔ Direct Brand Authorization"
-                    : ("<gold>✦ Held Master Pattern (" + patUses + " runs left)"));
+            lore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>/ <aqua>" + Text.escape(design.getCollection()));
+            lore.add("<gray>" + design.getType().title() + " <dark_gray>| " + editionInfo);
+            if (!direct && patSlot >= 0) {
+                lore.add("<gold>Using Pattern (" + patUses + " uses left)");
+            }
             lore.add("");
             lore.add(design.isSoldOut()
-                    ? "<red>Sold Out — Limited Edition cap reached"
-                    : "<yellow>Click to open 1-Click Tailoring Bench");
+                    ? "<red>Sold out"
+                    : "<yellow>Click to craft");
 
             gui.set(i, SwagGui.leatherItem(
                     design.getType().leatherMaterial,
                     design.getDominantRgb(),
-                    "<white><bold>" + Text.escape(design.getName()),
+                    "<white>" + Text.escape(design.getName()),
                     lore
             ), e -> {
                 if (design.isSoldOut()) {
@@ -681,7 +656,7 @@ public class MenuManager extends Manager implements Listener {
         for (int s = 45; s < 54; s++) {
             gui.set(s, SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " "), null);
         }
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
@@ -710,7 +685,7 @@ public class MenuManager extends Manager implements Listener {
         Design design = session.getDesign();
         QualityTier tier = session.getTier();
 
-        String rawTitle = Configuration.getGuis().getString("tailor-bench.title", "<dark_gray>Tailor — %name%")
+        String rawTitle = Configuration.getGuis().getString("tailor-bench.title", "<dark_gray>Tailor: %name%")
                 .replace("%name%", Text.escape(design.getName()));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
@@ -719,19 +694,20 @@ public class MenuManager extends Manager implements Listener {
         int patSlot = direct ? -1 : tm.findHeldPatternSlot(player, design);
         int patUses = patSlot >= 0 ? GarmentItem.getPatternUses(player.getInventory().getStorageContents()[patSlot]) : 0;
 
-        // Slot 10: Preview of Resulting Garment
         int nextEdition = design.getMintedCount() + 1;
         String nextEdLabel = design.isLimitedEdition()
-                ? ("#" + nextEdition + " of " + design.getMaxEditions())
-                : ("#" + nextEdition + " (Unlimited)");
+                ? ("#" + nextEdition + "/" + design.getMaxEditions())
+                : ("#" + nextEdition);
 
         List<String> previewLore = new ArrayList<>();
-        previewLore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>· <aqua>" + Text.escape(design.getCollection()));
-        previewLore.add("<gray>Next Copy: <white>" + nextEdLabel);
-        previewLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()) + " <dark_gray>(" + tier.maxConditionHits() + " hit durability)");
-        previewLore.add(direct
-                ? "<green>● Brand Tailor Access"
-                : (patSlot >= 0 ? "<gold>● Using Master Pattern (" + patUses + " runs left)" : "<red>● No Pattern Held"));
+        previewLore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>/ <aqua>" + Text.escape(design.getCollection()));
+        previewLore.add("<gray>Edition: <white>" + nextEdLabel);
+        previewLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
+        if (!direct) {
+            previewLore.add(patSlot >= 0
+                    ? "<gold>Pattern: " + patUses + " uses left"
+                    : "<red>No pattern left");
+        }
         if (!session.getSelectedInfusions().isEmpty()) {
             previewLore.add("");
             for (String infId : session.getSelectedInfusions()) {
@@ -743,33 +719,30 @@ public class MenuManager extends Manager implements Listener {
         gui.set(10, SwagGui.leatherItem(
                 design.getType().leatherMaterial,
                 design.getDominantRgb(),
-                "<white><bold>" + Text.escape(design.getName()),
+                "<white>" + Text.escape(design.getName()),
                 previewLore
         ), null);
 
-        // Slot 12: 1-Click Quality Tier & Fabric Option Selector
+        // Slot 12: Quality Tier
         List<NexoHook.IngredientSpec> fabricOpts = tier.fabricOptions(tm.slotFabricCount(design.getType()));
         NexoHook.IngredientSpec activeFabric = tm.selectedFabricSpec(design, tier, session.getFabricOptionIndex());
         List<String> tierLore = new ArrayList<>();
-        tierLore.add("<gray>Quality Score: " + tier.badge(tier.qualityScore()));
-        tierLore.add("<gray>Durability: <white>" + tier.maxConditionHits() + " combat hits <gray>before 0%");
-        tierLore.add("<gray>Selected Fabric: <white>" + activeFabric.amount() + "x " + activeFabric.displayName());
-        if (fabricOpts.size() > 1) {
-            tierLore.add("<dark_gray>Alternatives available (" + fabricOpts.size() + " fabrics)");
-        }
+        tierLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
+        tierLore.add("<gray>Durability: <white>" + tier.maxConditionHits() + " hits");
+        tierLore.add("<gray>Fabric: <white>" + activeFabric.amount() + "x " + activeFabric.displayName());
         if (!tier.extraIngredients().isEmpty()) {
             String extras = String.join(", ", tier.extraIngredients().stream()
                     .map(s -> s.amount() + "x " + s.displayName()).toList());
-            tierLore.add("<gray>Pigment/Boosters: <gold>" + extras);
+            tierLore.add("<gray>Extra: <white>" + extras);
         }
         tierLore.add("");
-        tierLore.add("<yellow>Left-Click <gray>to cycle Tier (Standard → Refined → Prime)");
+        tierLore.add("<yellow>Left-Click <gray>to change quality");
         if (fabricOpts.size() > 1) {
-            tierLore.add("<yellow>Right-Click <gray>to switch fabric option");
+            tierLore.add("<yellow>Right-Click <gray>to switch fabric");
         }
 
         gui.set(12, SwagGui.item(activeFabric.iconMaterial(),
-                tier.colorTag() + "<bold>Fabric Tier: " + tier.displayName(),
+                tier.colorTag() + "Quality: " + tier.displayName(),
                 tierLore), event -> {
             clickSound(player);
             if (event.getClick() == ClickType.RIGHT && fabricOpts.size() > 1) {
@@ -780,49 +753,48 @@ public class MenuManager extends Manager implements Listener {
             openTailorBench(player, session);
         });
 
-        // Slot 14: Live Ingredient & Proportional Dye Breakdown
+        // Slot 14: Material Checklist
         List<NexoHook.IngredientSpec> required = tm.computeTailorIngredients(session);
         List<String> missing = NexoHook.findMissing(player, required);
         List<String> reqLore = new ArrayList<>();
-        reqLore.add("<gray>Fabrics & color-matched dyes:");
         for (NexoHook.IngredientSpec spec : required) {
             int have = NexoHook.countInStorage(player, spec);
             boolean ok = have >= spec.amount();
-            reqLore.add((ok ? "<green>✔ " : "<red>✘ ") + "<white>" + spec.amount() + "x " + Text.escape(spec.displayName())
-                    + " <dark_gray>(" + have + " in inv)");
+            reqLore.add((ok ? "<green>" : "<red>") + have + "/" + spec.amount()
+                    + " <white>" + Text.escape(spec.displayName()));
         }
         if (tier.fee() > 0) {
-            reqLore.add("<gold>$ <white>Tailoring Fee: <gold>" + VaultHook.format(tier.fee()));
+            reqLore.add("<gray>Cost: <gold>" + VaultHook.format(tier.fee()));
         }
 
         gui.set(14, SwagGui.item(Material.CRAFTING_TABLE,
-                "<aqua><bold>Required Materials",
+                "<aqua>Materials",
                 reqLore), null);
 
-        // Slot 16: 1-Click Tailor Button
+        // Slot 16: Craft Button
         boolean authOk = direct || patSlot >= 0;
         boolean canCraft = authOk && !design.isSoldOut() && missing.isEmpty();
         List<String> craftLore = new ArrayList<>(reqLore);
         craftLore.add("");
         if (design.isSoldOut()) {
-            craftLore.add("<red>Limited Edition is sold out.");
+            craftLore.add("<red>Sold out");
         } else if (!authOk) {
-            craftLore.add("<red>Master Pattern exhausted.");
+            craftLore.add("<red>No pattern uses left");
         } else if (!missing.isEmpty()) {
-            craftLore.add("<red>Gather missing materials to tailor.");
+            craftLore.add("<red>Missing materials");
         } else {
-            craftLore.add("<green>Click to tailor 1x " + Text.escape(design.getName()) + "!");
+            craftLore.add("<green>Click to craft");
         }
 
         gui.set(16, SwagGui.item(canCraft ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK,
-                canCraft ? "<green><bold>Tailor Garment (1-Click)" : "<red><bold>Missing Materials",
+                canCraft ? "<green>Craft Item" : "<red>Missing Materials",
                 craftLore), e -> {
             if (tm.tailorGarment(player, session)) {
                 openTailorBench(player, session);
             }
         });
 
-        // Row 3 (Slots 28..34): Optional Functional Infusions (up to maxInfusions)
+        // Row 3 (Slots 28..34): Optional Upgrades
         int maxInf = tm.getMaxInfusionsPerGarment();
         List<Infusion> compatible = tm.getCompatibleInfusions(design.getType());
         int[] infSlots = {28, 29, 30, 31, 32, 33, 34};
@@ -832,20 +804,19 @@ public class MenuManager extends Manager implements Listener {
             List<String> infLore = new ArrayList<>();
             infLore.add("<gray>" + Text.escape(inf.describeForTier(tier)));
             infLore.add("");
-            infLore.add("<gray>Additional Reagents:");
             for (NexoHook.IngredientSpec sp : inf.getIngredients()) {
                 int have = NexoHook.countInStorage(player, sp);
-                infLore.add((have >= sp.amount() ? "<green>✔ " : "<yellow>• ")
-                        + "<white>" + sp.amount() + "x " + Text.escape(sp.displayName()) + " <dark_gray>(" + have + ")");
+                infLore.add((have >= sp.amount() ? "<green>" : "<gray>")
+                        + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
             }
             infLore.add("");
             infLore.add(chosen
-                    ? "<green>● Selected (" + session.getSelectedInfusions().size() + "/" + maxInf + ") — Click to remove"
-                    : "<yellow>Click to include infusion (max " + maxInf + ")");
+                    ? "<green>Selected (" + session.getSelectedInfusions().size() + "/" + maxInf + ") - click to remove"
+                    : "<yellow>Click to add (max " + maxInf + ")");
 
             gui.set(infSlots[i], SwagGui.withGlint(SwagGui.item(
                     inf.getIcon(),
-                    (chosen ? "<light_purple><bold>✦ " : "<white><bold>") + Text.escape(inf.getName()),
+                    (chosen ? "<aqua>" : "<white>") + Text.escape(inf.getName()),
                     infLore
             ), chosen), e -> {
                 clickSound(player);
@@ -854,8 +825,8 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
-        // Bottom Bar: Back (45), Print 16-Use Master Pattern (49), Close (53)
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Tailoring Catalog"), e -> {
+        // Bottom Bar
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Tailoring"), e -> {
             clickSound(player);
             openTailorCatalog(player, 0);
         });
@@ -865,30 +836,26 @@ public class MenuManager extends Manager implements Listener {
                 Configuration.getTailoring().getStringList("master-pattern.ingredients"));
         if (design.isLimitedEdition()) {
             gui.set(49, SwagGui.item(Material.GRAY_DYE,
-                    "<gray>Master Pattern Unavailable",
-                    "<dark_gray>Limited Edition designs are hand-tailored",
-                    "<dark_gray>only and cannot print Master Patterns."), null);
+                    "<gray>Pattern Unavailable",
+                    "<dark_gray>Limited items can't have patterns printed."), null);
         } else if (!tm.canPrintPattern(player, design)) {
             gui.set(49, SwagGui.item(Material.GRAY_DYE,
-                    "<gray>Print " + patMaxUses + "-Use Master Pattern <red>(Locked)",
-                    "<gray>Requires Corp Owner or the",
-                    "<gold>Print Master Patterns</gold> <gray>role in /corp."), null);
+                    "<gray>Print Pattern <red>(Locked)",
+                    "<gray>Needs Owner or <gold>Print Patterns</gold> in /corp."), null);
         } else {
             List<String> patLore = new ArrayList<>();
-            patLore.add("<gray>Prints a physical <white>" + patMaxUses + "-run</white> pattern cartridge.");
-            patLore.add("<gray>Hold at any Loom to tailor copies, or load");
-            patLore.add("<gray>into an automated Garment Factory.");
+            patLore.add("<gray>Prints a " + patMaxUses + "-use pattern item.");
             patLore.add("");
             for (NexoHook.IngredientSpec sp : patReqs) {
                 int have = NexoHook.countInStorage(player, sp);
-                patLore.add((have >= sp.amount() ? "<green>✔ " : "<red>✘ ")
-                        + "<white>" + sp.amount() + "x " + Text.escape(sp.displayName()) + " <dark_gray>(" + have + ")");
+                patLore.add((have >= sp.amount() ? "<green>" : "<red>")
+                        + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
             }
             patLore.add("");
-            patLore.add("<yellow>Click to print Master Pattern");
+            patLore.add("<yellow>Click to print");
 
             gui.set(49, SwagGui.item(Material.FLOW_BANNER_PATTERN,
-                    "<gold><bold>Print " + patMaxUses + "-Use Master Pattern",
+                    "<gold>Print " + patMaxUses + "-Use Pattern",
                     patLore), e -> {
                 if (tm.printMasterPattern(player, design)) {
                     openTailorBench(player, session);
@@ -904,7 +871,7 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 7. Stitch Infusions (Retrofit Existing Garments at a Loom) ----
+    // ---- 7. Add Upgrades to Existing Clothes ----
 
     private List<LocatedGarment> findPlayerGarments(Player player) {
         List<LocatedGarment> out = new ArrayList<>();
@@ -929,7 +896,7 @@ public class MenuManager extends Manager implements Listener {
         TailorManager tm = CitySwag.getTailorManager();
         int maxInf = tm.getMaxInfusionsPerGarment();
 
-        String title = Configuration.getGuis().getString("retrofit.title", "<dark_gray>Stitch Infusions (Retrofit)");
+        String title = Configuration.getGuis().getString("retrofit.title", "<dark_gray>Add Upgrades");
         SwagGui gui = new SwagGui(4, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -941,9 +908,9 @@ public class MenuManager extends Manager implements Listener {
                 .toList();
 
         if (eligible.isEmpty()) {
-            gui.set(13, SwagGui.item(Material.KNOWLEDGE_BOOK, "<gray>No Eligible Garments Found",
-                    "<gray>Carry or wear a CitySwag garment with",
-                    "<gray>fewer than <white>" + maxInf + " infusions</white> to stitch upgrades."), null);
+            gui.set(13, SwagGui.item(Material.KNOWLEDGE_BOOK, "<gray>No Items Found",
+                    "<gray>Carry or wear custom clothes with",
+                    "<gray>open upgrade slots (max " + maxInf + ")."), null);
         }
 
         int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
@@ -952,25 +919,26 @@ public class MenuManager extends Manager implements Listener {
             ItemStack st = loc.resolve(player);
             if (st == null) continue;
 
-            ItemStack icon = st.clone();
             List<String> curInf = GarmentItem.getInfusionIds(st);
             QualityTier tier = GarmentItem.getQualityTier(st);
+            int rgb = st.getItemMeta() instanceof org.bukkit.inventory.meta.LeatherArmorMeta lm
+                    ? lm.getColor().asRGB() : 0xA06540;
+
             gui.set(slots[i], SwagGui.leatherItem(
                     st.getType(),
-                    icon.getItemMeta() instanceof org.bukkit.inventory.meta.LeatherArmorMeta lm
-                            ? lm.getColor().asRGB() : 0xA06540,
-                    (loc.worn() ? "<gold>[Worn] " : "") + "<white><bold>" + Text.escape(GarmentItem.getDesignName(st)),
+                    rgb,
+                    (loc.worn() ? "<gold>[Worn] " : "") + "<white>" + Text.escape(GarmentItem.getDesignName(st)),
                     "<gray>Quality: " + tier.badge(GarmentItem.getQualityScore(st)),
-                    "<gray>Infusion Slots: <light_purple>" + curInf.size() + "/" + maxInf,
+                    "<gray>Upgrades: <aqua>" + curInf.size() + "/" + maxInf,
                     "",
-                    "<yellow>Click to choose an infusion to stitch"
+                    "<yellow>Click to add an upgrade"
             ), e -> {
                 clickSound(player);
                 openRetrofitBench(player, loc);
             });
         }
 
-        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
@@ -996,7 +964,7 @@ public class MenuManager extends Manager implements Listener {
         Garment slot = tm.resolveGarmentSlot(target);
         List<String> existing = GarmentItem.getInfusionIds(target);
 
-        SwagGui gui = new SwagGui(4, Text.mini("<dark_gray>Infuse — " + Text.escape(GarmentItem.getDesignName(target))));
+        SwagGui gui = new SwagGui(4, Text.mini("<dark_gray>Upgrade: " + Text.escape(GarmentItem.getDesignName(target))));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
         List<Infusion> compatible = tm.getCompatibleInfusions(slot);
@@ -1011,17 +979,17 @@ public class MenuManager extends Manager implements Listener {
             lore.add("");
             for (NexoHook.IngredientSpec sp : inf.getIngredients()) {
                 int have = NexoHook.countInStorage(player, sp);
-                lore.add((have >= sp.amount() ? "<green>✔ " : "<red>✘ ")
-                        + "<white>" + sp.amount() + "x " + Text.escape(sp.displayName()) + " <dark_gray>(" + have + ")");
+                lore.add((have >= sp.amount() ? "<green>" : "<red>")
+                        + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
             }
             lore.add("");
             lore.add(already
-                    ? "<green>● Already stitched into this garment"
-                    : (missing.isEmpty() ? "<yellow>Click to permanently stitch infusion!" : "<red>Missing reagents"));
+                    ? "<green>Already added"
+                    : (missing.isEmpty() ? "<yellow>Click to add" : "<red>Missing materials"));
 
             gui.set(infSlots[i], SwagGui.withGlint(SwagGui.item(
                     inf.getIcon(),
-                    (already ? "<green><bold>✔ " : "<light_purple><bold>✦ ") + Text.escape(inf.getName()),
+                    (already ? "<green>" : "<aqua>") + Text.escape(inf.getName()),
                     lore
             ), already), e -> {
                 if (already) return;
@@ -1041,7 +1009,7 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
-        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>← Back to Garment List"), e -> {
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back"), e -> {
             clickSound(player);
             openRetrofitPicker(player);
         });
@@ -1053,10 +1021,10 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 8. Steam & Press Repair Menu ----
+    // ---- 8. Repair Clothes ----
 
     public void openSteamRepair(Player player) {
-        String title = Configuration.getGuis().getString("steam.title", "<dark_gray>Steam & Press Repair");
+        String title = Configuration.getGuis().getString("steam.title", "<dark_gray>Repair Clothes");
         SwagGui gui = new SwagGui(4, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
@@ -1071,9 +1039,8 @@ public class MenuManager extends Manager implements Listener {
                 .toList();
 
         if (wornOrDamaged.isEmpty()) {
-            gui.set(13, SwagGui.item(Material.EMERALD, "<green>All Garments Are 100% Crisp!",
-                    "<gray>None of the CitySwag garments you are",
-                    "<gray>wearing or carrying need Steam Repair."), null);
+            gui.set(13, SwagGui.item(Material.EMERALD, "<green>Nothing Needs Repair",
+                    "<gray>All of your clothes are at 100%."), null);
         }
 
         int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
@@ -1087,21 +1054,20 @@ public class MenuManager extends Manager implements Listener {
                     ? lm.getColor().asRGB() : 0xA06540;
 
             List<String> lore = new ArrayList<>();
-            lore.add("<gray>Current Condition: " + GarmentItem.formatConditionBadge(pct));
+            lore.add("<gray>Condition: " + GarmentItem.formatConditionBadge(pct));
             lore.add("");
-            lore.add("<gray>Steam Cost:");
             for (NexoHook.IngredientSpec sp : cost) {
                 int have = NexoHook.countInStorage(player, sp);
-                lore.add((have >= sp.amount() ? "<green>✔ " : "<red>✘ ")
-                        + "<white>" + sp.amount() + "x " + Text.escape(sp.displayName()) + " <dark_gray>(" + have + ")");
+                lore.add((have >= sp.amount() ? "<green>" : "<red>")
+                        + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
             }
             lore.add("");
-            lore.add("<aqua>Click to Steam Repair to <green>100% Crisp</green>!");
+            lore.add("<yellow>Click to repair to 100%");
 
             gui.set(slots[i], SwagGui.leatherItem(
                     st.getType(),
                     rgb,
-                    (loc.worn() ? "<gold>[Worn] " : "") + "<white><bold>" + Text.escape(GarmentItem.getDesignName(st)),
+                    (loc.worn() ? "<gold>[Worn] " : "") + "<white>" + Text.escape(GarmentItem.getDesignName(st)),
                     lore
             ), e -> {
                 ItemStack live = loc.resolve(player);
@@ -1116,7 +1082,7 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
-        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
@@ -1128,7 +1094,7 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 9. Public Lookbook (/swag designs, /swag lookbook) ----
+    // ---- 9. Lookbook ----
 
     public void openLookbook(Player player, String filter, boolean sortByVotes, int page) {
         String normFilter = (filter == null || filter.isBlank()) ? null : filter.trim().toLowerCase(Locale.ROOT);
@@ -1150,19 +1116,18 @@ public class MenuManager extends Manager implements Listener {
         int maxPage = Math.max(0, (list.size() - 1) / perPage);
         int safePage = Math.clamp(page, 0, maxPage);
 
-        String rawTitle = Configuration.getGuis().getString("lookbook.title", "<dark_gray>Lookbook · Page %page%")
+        String rawTitle = Configuration.getGuis().getString("lookbook.title", "<dark_gray>Lookbook (%page%)")
                 .replace("%page%", (safePage + 1) + "/" + (maxPage + 1));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
 
         if (list.isEmpty()) {
             gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK,
-                    normFilter != null ? "<yellow>No Matching Designs" : "<gray>No Published Designs Yet",
+                    normFilter != null ? "<yellow>No Matches" : "<gray>No Designs Yet",
                     normFilter != null
-                            ? List.of("<gray>Nothing matched \"<white>" + Text.escape(filter.trim()) + "</white>\".",
+                            ? List.of("<gray>Nothing matched \"" + Text.escape(filter.trim()) + "\".",
                                       "",
-                                      "<yellow>Click to clear search filter")
-                            : List.of("<gray>Be the first to publish a clothing line",
-                                      "<gray>from the Loom Clothing Atelier!")
+                                      "<yellow>Click to clear filter")
+                            : List.of("<gray>No designs have been published yet.")
             ), normFilter != null ? e -> {
                 clickSound(player);
                 openLookbook(player, null, sortByVotes, 0);
@@ -1175,36 +1140,32 @@ public class MenuManager extends Manager implements Listener {
         for (int i = 0; i < perPage && (start + i) < list.size(); i++) {
             Design design = list.get(start + i);
             boolean voted = CitySwag.getDatabaseManager().hasUpvoted(design.getId(), player.getUniqueId());
-            String brandLabel = design.isCorporate()
-                    ? ("<gold>[Corp] <white>" + Text.escape(design.getBrandName()))
-                    : ("<white>" + Text.escape(design.getBrandName()));
             String editionLabel = design.isLimitedEdition()
-                    ? ("<light_purple>Limited · " + design.getMintedCount() + "/" + design.getMaxEditions()
-                            + (design.isSoldOut() ? " <red>(SOLD OUT)" : ""))
-                    : ("<gray>Unlimited · " + design.getMintedCount() + " tailored");
+                    ? ("<light_purple>" + design.getMintedCount() + "/" + design.getMaxEditions()
+                            + (design.isSoldOut() ? " <red>(Sold Out)" : ""))
+                    : ("<gray>" + design.getMintedCount() + " crafted");
 
             List<String> lore = new ArrayList<>();
-            lore.add("<gray>Brand: " + brandLabel + " <dark_gray>· <aqua>" + Text.escape(design.getCollection()));
-            lore.add("<gray>Designer: <white>" + Text.escape(design.getDesignerName()));
-            lore.add("<gray>Slot: <white>" + design.getType().title() + " <dark_gray>· " + CitySwag.getDesignManager().formatDate(design.getCreatedAt()));
-            lore.add("<gray>Edition: " + editionLabel);
-            lore.add("<gray>Rating: " + (voted ? "<gold>★ " : "<yellow>☆ ") + design.getUpvotes() + " upvotes");
-            lore.add("<dark_gray>ID " + design.getId());
+            lore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>/ <aqua>" + Text.escape(design.getCollection()));
+            lore.add("<gray>By <white>" + Text.escape(design.getDesignerName()));
+            lore.add("<gray>" + design.getType().title() + " <dark_gray>| " + editionLabel);
+            lore.add("<gray>Votes: <yellow>" + design.getUpvotes());
+            lore.add("<dark_gray>ID: " + design.getId());
             lore.add("");
             if (!design.getDesignerUuid().equals(player.getUniqueId())) {
-                lore.add(voted ? "<yellow>Left-Click <gray>to remove upvote" : "<yellow>Left-Click <gray>to upvote ★");
+                lore.add(voted ? "<yellow>Left-Click <gray>to remove upvote" : "<yellow>Left-Click <gray>to upvote");
             }
             if (!design.isSyncedToNexo()) {
-                lore.add("<aqua>Right-Click <gray>to load live preview texture");
+                lore.add("<aqua>Right-Click <gray>to load texture");
             }
             if (canAdminCopy) {
-                lore.add("<green>Shift + Left-Click <gray>to mint admin copy");
+                lore.add("<green>Shift + Left-Click <gray>to spawn copy");
             }
 
             gui.set(i, SwagGui.withGlint(SwagGui.leatherItem(
                     design.getType().leatherMaterial,
                     design.getDominantRgb(),
-                    "<white><bold>" + Text.escape(design.getName()),
+                    "<white>" + Text.escape(design.getName()),
                     lore
             ), voted), event -> {
                 ClickType click = event.getClick();
@@ -1240,14 +1201,14 @@ public class MenuManager extends Manager implements Listener {
             gui.set(s, SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " "), null);
         }
 
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
 
         gui.set(46, SwagGui.item(Material.HOPPER,
-                "<gold>Sort: <white>" + (sortByVotes ? "Top Upvoted ★" : "Newest First"),
-                "<yellow>Click to switch sort order"), e -> {
+                "<gold>Sort: <white>" + (sortByVotes ? "Most Upvoted" : "Newest"),
+                "<yellow>Click to switch"), e -> {
             clickSound(player);
             openLookbook(player, filter, !sortByVotes, 0);
         });
@@ -1260,9 +1221,9 @@ public class MenuManager extends Manager implements Listener {
         }
 
         gui.set(49, SwagGui.item(Material.COMPASS,
-                "<aqua>Filter: <white>" + (normFilter == null ? "All Brands & Designers" : Text.escape(filter.trim())),
-                "<yellow>Left-Click <gray>to search Brand, Designer, or Collection",
-                "<yellow>Right-Click <gray>to clear filter"), event -> {
+                "<aqua>Search: <white>" + (normFilter == null ? "All" : Text.escape(filter.trim())),
+                "<yellow>Left-Click <gray>to search",
+                "<yellow>Right-Click <gray>to clear"), event -> {
             clickSound(player);
             if (event.getClick() == ClickType.RIGHT && normFilter != null) {
                 openLookbook(player, null, sortByVotes, 0);
@@ -1280,9 +1241,9 @@ public class MenuManager extends Manager implements Listener {
 
         TempPackServer temp = CitySwag.getTempPackServer();
         if (temp != null && temp.hasUnsyncedBundle()) {
-            gui.set(52, SwagGui.item(Material.SPYGLASS, "<aqua>Load Latest Clothing Textures",
-                    "<gray>Loads newly published designs released",
-                    "<gray>since the last server-wide pack sync."), e -> {
+            gui.set(52, SwagGui.item(Material.SPYGLASS, "<aqua>Load New Textures",
+                    "<gray>Loads designs published since",
+                    "<gray>the last pack reload."), e -> {
                 clickSound(player);
                 temp.ensurePlayerHasUnsyncedPack(player);
             });
@@ -1296,7 +1257,7 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 10. Staff Moderation Menu (/swag staff) ----
+    // ---- 10. Staff Menu ----
 
     public void openStaff(Player player, String filter, int page) {
         String normFilter = (filter == null || filter.isBlank()) ? null : filter.trim().toLowerCase(Locale.ROOT);
@@ -1312,18 +1273,18 @@ public class MenuManager extends Manager implements Listener {
         int maxPage = Math.max(0, (filtered.size() - 1) / perPage);
         int safePage = Math.clamp(page, 0, maxPage);
 
-        String rawTitle = Configuration.getGuis().getString("staff.title", "<dark_gray>Staff — Manage Designs (Page %page%)")
+        String rawTitle = Configuration.getGuis().getString("staff.title", "<dark_gray>Staff: Designs (%page%)")
                 .replace("%page%", (safePage + 1) + "/" + (maxPage + 1));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
 
         if (filtered.isEmpty()) {
             gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK,
-                    normFilter != null ? "<yellow>No Matching Designs" : "<gray>No Active Designs",
+                    normFilter != null ? "<yellow>No Matches" : "<gray>No Designs",
                     normFilter != null
-                            ? List.of("<gray>Nothing matched \"<white>" + Text.escape(filter.trim()) + "</white>\".",
+                            ? List.of("<gray>Nothing matched \"" + Text.escape(filter.trim()) + "\".",
                                       "",
-                                      "<yellow>Click to clear search filter")
-                            : List.of("<gray>There are currently no active published designs.")
+                                      "<yellow>Click to clear filter")
+                            : List.of("<gray>No active designs found.")
             ), normFilter != null ? e -> {
                 clickSound(player);
                 openStaff(player, null, 0);
@@ -1351,7 +1312,7 @@ public class MenuManager extends Manager implements Listener {
             gui.set(i, SwagGui.leatherItem(
                     design.getType().leatherMaterial,
                     design.getDominantRgb(),
-                    "<white><bold>" + Text.escape(design.getName()),
+                    "<white>" + Text.escape(design.getName()),
                     lore
             ), event -> {
                 if (event.getClick() != ClickType.SHIFT_RIGHT || !player.hasPermission("cityswag.command.staff")) return;
@@ -1364,7 +1325,7 @@ public class MenuManager extends Manager implements Listener {
             gui.set(s, SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " "), null);
         }
 
-        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
         });
@@ -1377,9 +1338,9 @@ public class MenuManager extends Manager implements Listener {
         }
 
         gui.set(49, SwagGui.item(Material.COMPASS,
-                "<gold>Filter: <white>" + (normFilter == null ? "All Designs" : Text.escape(filter.trim())),
-                "<yellow>Left-Click <gray>to filter by Designer, Brand, Name, or ID",
-                "<yellow>Right-Click <gray>to clear filter"), event -> {
+                "<gold>Filter: <white>" + (normFilter == null ? "All" : Text.escape(filter.trim())),
+                "<yellow>Left-Click <gray>to filter",
+                "<yellow>Right-Click <gray>to clear"), event -> {
             clickSound(player);
             if (event.getClick() == ClickType.RIGHT && normFilter != null) {
                 openStaff(player, null, 0);

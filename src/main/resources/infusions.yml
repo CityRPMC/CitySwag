@@ -1,10 +1,9 @@
-# CitySwag Phase 3 — Functional Textile Infusions & 4-Piece Collection Synergy
-# All reagents support vanilla Bukkit Materials ("FEATHER:4") or custom Nexo items ("nexo:kevlar_sheet:2").
+# Clothing upgrades and 4-piece set bonus.
+# Materials can be vanilla ("FEATHER:4") or Nexo items ("nexo:kevlar_sheet:2").
 
 max-infusions-per-garment: 2
 
-# Wearing 4 CitySwag pieces above 0% Condition from the exact same Brand + Collection
-# multiplies active stat infusions by bonus-multiplier (1.10 = +10%).
+# Wearing 4 items above 0% condition from the same Brand + Collection gives +10% to active upgrade stats.
 collection-synergy:
   enabled: true
   required-pieces: 4
@@ -24,10 +23,10 @@ infusions:
       STANDARD: 3
       REFINED: 6
       PRIME: 9
-    description: "Concealed interior pockets (+%slots% storage slots via /swag pockets)"
+    description: "Adds %slots% pocket slots (/swag pockets)"
 
   kevlar_padding:
-    name: "Kevlar Padding"
+    name: "Kevlar Lining"
     icon: "IRON_NUGGET"
     type: "ARMOR"
     allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
@@ -39,10 +38,10 @@ infusions:
       STANDARD: 0.5
       REFINED: 1.0
       PRIME: 1.5
-    description: "Reinforced ballistic lining (+%value% Armor)"
+    description: "+%value% Armor"
 
   fleet_soles:
-    name: "Fleet Soles"
+    name: "Running Soles"
     icon: "FEATHER"
     type: "SPEED"
     allowed-slots: ["PANTS", "BOOTS"]
@@ -54,10 +53,10 @@ infusions:
       STANDARD: 0.02
       REFINED: 0.035
       PRIME: 0.05
-    description: "Lightweight street soles (+%pct%% Movement Speed)"
+    description: "+%pct%% Walk Speed"
 
   shock_cushion:
-    name: "Shock Cushion"
+    name: "Padded Soles"
     icon: "SLIME_BALL"
     type: "FALL_REDUCTION"
     allowed-slots: ["PANTS", "BOOTS"]
@@ -69,10 +68,10 @@ infusions:
       STANDARD: 0.10
       REFINED: 0.175
       PRIME: 0.25
-    description: "Impact-absorbing cushion (-%pct%% Fall Damage)"
+    description: "-%pct%% Fall Damage"
 
   thermal_weave:
-    name: "Thermal Weave"
+    name: "Thermal Lining"
     icon: "MAGMA_CREAM"
     type: "THERMAL_REDUCTION"
     allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
@@ -84,10 +83,10 @@ infusions:
       STANDARD: 0.15
       REFINED: 0.225
       PRIME: 0.30
-    description: "Insulated fire & cold weave (-%pct%% Fire & Freeze Damage)"
+    description: "-%pct%% Fire & Freeze Damage"
 
   hydro_weave:
-    name: "Hydro Weave"
+    name: "Waterproof Lining"
     icon: "PRISMARINE_CRYSTALS"
     type: "HYDRO"
     allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
@@ -99,4 +98,4 @@ infusions:
       STANDARD: 0.15
       REFINED: 0.25
       PRIME: 0.35
-    description: "Water-repellent lining (+%pct%% Swim Agility & Breath)"
+    description: "+%pct%% Swim Speed & Air"
