@@ -605,9 +605,9 @@ public final class SwagDialogs {
 
     public static void openGuide(Player player) {
         List<Dialog> pages = List.of(
-                guidePage(player, "<gold>1. Painting", "<gold>Painting Clothes",
+                guidePage(player, "<gold>1. Painting", "<gold>Painting Clothes (Artists)",
                         "<white>1. Open the Menu</white>\n"
-                                + "<gray>Sneak + Right-Click any Loom (normal right-click still opens vanilla banner patterns).</gray>\n\n"
+                                + "<gray>Artists can Sneak + Right-Click any Loom to design and craft clothes (normal right-click still opens vanilla banner patterns).</gray>\n\n"
                                 + "<white>2. Pick a Template</white>\n"
                                 + "<gray>Choose a starter shape (Beanie, Cap, T-Shirt, Hoodie, Jeans, Sneakers) or a blank canvas.</gray>\n\n"
                                 + "<white>3. Paint on the 3-Map Canvas</white>\n"

@@ -143,29 +143,31 @@ public class MenuManager extends Manager implements Listener {
             openLookbook(player, null, false, 0);
         });
 
-        gui.set(19, SwagGui.item(Material.SHEARS,
-                "<gold>Tailor <gray>(" + tailorableCount + ")",
-                "<gray>Craft clothes from your designs",
-                "<gray>or print 16-use patterns.",
-                "",
-                "<yellow>Click to open"), e -> {
-            if (!hasNearbyLoomOrBypass(player)) return;
-            clickSound(player);
-            openTailorCatalog(player, 0);
-        });
+        if (canDesign) {
+            gui.set(19, SwagGui.item(Material.SHEARS,
+                    "<gold>Tailor <gray>(" + tailorableCount + ")",
+                    "<gray>Craft clothes from your designs",
+                    "<gray>or print 16-use patterns.",
+                    "",
+                    "<yellow>Click to open"), e -> {
+                if (!hasNearbyLoomOrBypass(player)) return;
+                clickSound(player);
+                openTailorCatalog(player, 0);
+            });
 
-        gui.set(21, SwagGui.item(Material.SMITHING_TABLE,
-                "<aqua>Add Upgrades",
-                "<gray>Add pockets or linings to clothes",
-                "<gray>you already made.",
-                "",
-                "<yellow>Click to pick an item"), e -> {
-            if (!hasNearbyLoomOrBypass(player)) return;
-            clickSound(player);
-            openRetrofitPicker(player);
-        });
+            gui.set(21, SwagGui.item(Material.SMITHING_TABLE,
+                    "<aqua>Add Upgrades",
+                    "<gray>Add pockets or linings to clothes",
+                    "<gray>you already made.",
+                    "",
+                    "<yellow>Click to pick an item"), e -> {
+                if (!hasNearbyLoomOrBypass(player)) return;
+                clickSound(player);
+                openRetrofitPicker(player);
+            });
+        }
 
-        gui.set(23, SwagGui.item(Material.BUNDLE,
+        gui.set(canDesign ? 23 : 20, SwagGui.item(Material.BUNDLE,
                 "<aqua>Pockets",
                 "<gray>Open pockets on your worn",
                 "<gray>shirt and pants.",
@@ -176,7 +178,7 @@ public class MenuManager extends Manager implements Listener {
             CitySwag.getTailorManager().openWornPockets(player);
         });
 
-        gui.set(25, SwagGui.item(Material.POTION,
+        gui.set(canDesign ? 25 : 24, SwagGui.item(Material.POTION,
                 "<aqua>Repair Clothes",
                 "<gray>Restore worn clothes back",
                 "<gray>to 100% condition.",

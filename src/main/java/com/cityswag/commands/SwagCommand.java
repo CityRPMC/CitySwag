@@ -110,12 +110,12 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 CitySwag.getPaintManager().beginPublishFlow(player, initialName);
             }
             case "tailor" -> {
-                Player player = requireUseOrDesign(sender);
+                Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null || !requireLoomIfNotAdmin(player)) return true;
                 CitySwag.getMenuManager().openTailorCatalog(player, 0);
             }
             case "infuse", "retrofit", "upgrades", "upgrade" -> {
-                Player player = requireUseOrDesign(sender);
+                Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null || !requireLoomIfNotAdmin(player)) return true;
                 CitySwag.getMenuManager().openRetrofitPicker(player);
             }
@@ -251,7 +251,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
-            case "atelier", "menu", "guide", "tailor", "infuse", "upgrades", "pockets", "steam", "repair", "lookbook", "designs" ->
+            case "atelier", "menu", "guide", "pockets", "steam", "repair", "lookbook", "designs" ->
                     sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
             default -> sender.hasPermission("cityswag.design");
         };
