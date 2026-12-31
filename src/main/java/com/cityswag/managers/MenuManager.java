@@ -9,10 +9,11 @@ import com.cityswag.designs.Preset;
 import com.cityswag.designs.PublishForm;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
+import com.cityswag.hooks.MinetorioPowerHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.VaultHook;
 import com.cityswag.jewelry.AccessoryLoadout;
-import com.cityswag.jewelry.Gemstone;
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.mannequin.Mannequin;
 import com.cityswag.menus.SwagDialogs;
 import com.cityswag.menus.SwagGui;
@@ -183,8 +184,8 @@ public class MenuManager extends Manager implements Listener {
 
             gui.set(21, SwagGui.item(Material.SMITHING_TABLE,
                     "<aqua>Add Upgrades",
-                    "<gray>Add pockets or linings to clothes",
-                    "<gray>you already made.",
+                    "<gray>Add linings to clothes or set",
+                    "<gray>more ore into custom jewelry.",
                     "",
                     "<yellow>Click to pick an item"), e -> {
                 if (!hasNearbyLoomOrBypass(player)) return;
@@ -213,6 +214,18 @@ public class MenuManager extends Manager implements Listener {
                 "<yellow>Click to open"), e -> {
             clickSound(player);
             openAccessories(player);
+        });
+
+        gui.set(canDesign ? 24 : 23, SwagGui.item(Material.BLAST_FURNACE,
+                "<gold>Melt Jewelry (85%)",
+                "<gray>Melt unequipped jewelry back into",
+                "<gray>85% of its blocks or ingots.",
+                "<dark_gray>/swag melt",
+                "",
+                "<yellow>Click to open"), e -> {
+            if (!hasNearbyLoomOrBypass(player)) return;
+            clickSound(player);
+            openMeltPicker(player);
         });
 
         gui.set(canDesign ? 25 : 24, SwagGui.item(Material.POTION,
@@ -858,14 +871,25 @@ public class MenuManager extends Manager implements Listener {
                     ? ("#" + nextEdition + "/" + design.getMaxEditions())
                     : ("#" + nextEdition));
 
-        String tierDisplay = slot.isJewelry()
-                ? (tier.colorTag() + GarmentItem.metalTierLabel(tier) + " <dark_gray>(" + tier.qualityScore() + ")")
-                : tier.badge(tier.qualityScore());
+        boolean isPin = (slot == Garment.PIN);
+        boolean isStatJewelry = slot.isJewelry() && !isPin;
+        int perPieceUnits = isStatJewelry ? tm.effectivePerPieceJewelryUnits(session) : 0;
+        JewelryMaterial jMat = session.getJewelryMaterial();
+
+        String tierDisplay;
+        if (isPin) {
+            tierDisplay = "<white>Cosmetic Pin <dark_gray>(0 weight)";
+        } else if (isStatJewelry) {
+            tierDisplay = jMat.getColorTag() + jMat.getDisplayName()
+                    + " <dark_gray>| <white>" + JewelryMaterial.milestoneTitleForUnits(perPieceUnits);
+        } else {
+            tierDisplay = tier.badge(tier.qualityScore());
+        }
 
         List<String> previewLore = new ArrayList<>();
         previewLore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>/ <aqua>" + Text.escape(design.getCollection()));
         previewLore.add("<gray>Slot: <white>" + slot.title() + " <dark_gray>| <gray>Edition: <white>" + nextEdLabel);
-        previewLore.add("<gray>" + (slot.isJewelry() ? "Metal: " : "Quality: ") + tierDisplay);
+        previewLore.add("<gray>" + (slot.isJewelry() ? "Material: " : "Quality: ") + tierDisplay);
         if (!direct) {
             previewLore.add(patSlot >= 0
                     ? "<gold>Pattern: " + patUses + " uses left"
@@ -881,12 +905,14 @@ public class MenuManager extends Manager implements Listener {
             previewLore.add("");
             previewLore.add("<aqua>- Bag Storage <gray>(" + GarmentItem.getBagCapacityForTier(tier) + " slots)");
         } else if (slot.isJewelry()) {
-            if (session.getSelectedGemstoneId() != null) {
-                Gemstone g = tm.getGemstones().get(session.getSelectedGemstoneId());
-                if (g != null) {
-                    previewLore.add("");
-                    previewLore.add(g.badgeLine(tier));
-                }
+            previewLore.add("");
+            if (isPin) {
+                previewLore.add("<gray>- Cosmetic Pin (no stats, 0 weight)");
+            } else {
+                previewLore.addAll(jMat.describePerksAtUnits(perPieceUnits, slot));
+                long effWeight = Math.round(perPieceUnits * jMat.density());
+                previewLore.add("<dark_gray>Weight: " + effWeight + " units | Melt (85%): "
+                        + JewelryMaterial.computeMeltRefund(perPieceUnits) + "x " + jMat.getUnitLabel());
             }
             if (session.isWeddingRingMode()) {
                 previewLore.add("<gold>- Wedding Pair: <white>"
@@ -903,27 +929,36 @@ public class MenuManager extends Manager implements Listener {
                 previewLore
         ), null);
 
-        // Slot 12: Quality / Metal Tier
-        if (slot.isJewelry()) {
-            List<NexoHook.IngredientSpec> metalReqs = tm.metalTierIngredients(tier);
-            Material metalIcon = switch (tier) {
-                case STANDARD -> Material.IRON_INGOT;
-                case REFINED -> Material.GOLD_INGOT;
-                case PRIME -> Material.GOLD_BLOCK;
-            };
-            List<String> metalLore = new ArrayList<>();
-            metalLore.add("<gray>Metal: " + tierDisplay);
-            for (NexoHook.IngredientSpec sp : metalReqs) {
-                metalLore.add("<gray>Base: <white>" + sp.amount() + "x " + Text.escape(sp.displayName()));
+        // Slot 12: Quality / Jewelry Milestone Amount
+        if (isPin) {
+            gui.set(12, SwagGui.item(Material.IRON_NUGGET,
+                    "<white>Cosmetic Pin",
+                    "<gray>Pins are lightweight cosmetics",
+                    "<gray>with 0 stats and 0 weight.",
+                    "<gray>Cost: <white>2x Iron Ingot + 1x Dye"), null);
+        } else if (isStatJewelry) {
+            List<String> mileLore = new ArrayList<>();
+            mileLore.add("<gray>Material: " + jMat.getColorTag() + jMat.getDisplayName());
+            mileLore.add("<gray>Strict Step Milestones:");
+            for (int mIdx = 0; mIdx < JewelryMaterial.MILESTONES.length; mIdx++) {
+                int mUnits = JewelryMaterial.MILESTONES[mIdx];
+                boolean cappedPair = session.isWeddingRingMode() && mUnits > 576;
+                boolean active = (mUnits == perPieceUnits);
+                String prefix = active ? "<green>> " : "<dark_gray>- ";
+                String suffix = cappedPair ? " <dark_gray>(upgrade after pair craft)" : "";
+                mileLore.add(prefix + (active ? "<white>" : "<gray>")
+                        + JewelryMaterial.MILESTONE_NAMES[mIdx] + " <dark_gray>("
+                        + mUnits + "x " + jMat.getUnitLabel() + ")" + suffix);
             }
-            metalLore.add("");
-            metalLore.add("<yellow>Click <gray>to switch metal tier");
+            mileLore.add("");
+            mileLore.add("<yellow>Left-Click <gray>for next milestone");
+            mileLore.add("<yellow>Right-Click <gray>for previous milestone");
 
-            gui.set(12, SwagGui.item(metalIcon,
-                    tier.colorTag() + "Metal: " + GarmentItem.metalTierLabel(tier),
-                    metalLore), event -> {
+            gui.set(12, SwagGui.item(jMat.getGuiIcon(),
+                    jMat.getColorTag() + "Amount: <white>" + JewelryMaterial.milestoneTitleForUnits(perPieceUnits),
+                    mileLore), event -> {
                 clickSound(player);
-                session.cycleTier();
+                session.cycleJewelryMilestone(event.getClick() == ClickType.RIGHT);
                 openTailorBench(player, session);
             });
         } else {
@@ -1048,38 +1083,41 @@ public class MenuManager extends Manager implements Listener {
                     "",
                     "<gray>Standard: <white>6 slots <dark_gray>| <gray>Refined: <aqua>9 slots <dark_gray>| <gray>Prime: <gold>18 slots"), null);
         } else if (slot.isJewelry()) {
-            List<Gemstone> gems = tm.getCompatibleGemstones(slot);
-            int[] gemSlots = {28, 29, 30, 31, 32};
-            for (int i = 0; i < gems.size() && i < gemSlots.length; i++) {
-                Gemstone gem = gems.get(i);
-                boolean chosen = gem.getId().equalsIgnoreCase(session.getSelectedGemstoneId());
-                List<String> gemLore = new ArrayList<>();
-                gemLore.add("<gray>" + Text.escape(gem.describeForTier(tier)));
-                gemLore.add("");
-                for (NexoHook.IngredientSpec sp : gem.getIngredients()) {
+            if (isStatJewelry) {
+                JewelryMaterial[] mats = JewelryMaterial.values();
+                int[] matSlots = {28, 29, 30, 31, 32, 33};
+                int copies = session.isWeddingRingMode() ? 2 : 1;
+                for (int i = 0; i < mats.length && i < matSlots.length; i++) {
+                    JewelryMaterial candidate = mats[i];
+                    boolean chosen = (candidate == jMat);
+                    NexoHook.IngredientSpec sp = candidate.ingredientSpec(perPieceUnits * copies);
                     int have = NexoHook.countInStorage(player, sp);
-                    gemLore.add((have >= sp.amount() ? "<green>" : "<gray>")
-                            + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
-                }
-                gemLore.add("");
-                gemLore.add(chosen
-                        ? "<green>Selected (1 max) - click to remove"
-                        : "<yellow>Click to set gemstone (1 max)");
 
-                gui.set(gemSlots[i], SwagGui.withGlint(SwagGui.item(
-                        gem.getIcon(),
-                        (chosen ? "<light_purple>" : "<white>") + Text.escape(gem.getName()),
-                        gemLore
-                ), chosen), e -> {
-                    clickSound(player);
-                    session.toggleGemstone(gem.getId());
-                    openTailorBench(player, session);
-                });
+                    List<String> matLore = new ArrayList<>();
+                    matLore.addAll(candidate.describePerksAtUnits(perPieceUnits, slot));
+                    matLore.add("<dark_gray>Density: " + candidate.density() + "x weight");
+                    matLore.add("");
+                    matLore.add((have >= sp.amount() ? "<green>" : "<gray>")
+                            + have + "/" + sp.amount() + " <white>" + Text.escape(candidate.getUnitLabel()));
+                    matLore.add("");
+                    matLore.add(chosen ? "<green>Selected Material" : "<yellow>Click to select " + candidate.getDisplayName());
+
+                    gui.set(matSlots[i], SwagGui.withGlint(SwagGui.item(
+                            candidate.getGuiIcon(),
+                            candidate.getColorTag() + candidate.getDisplayName(),
+                            matLore
+                    ), chosen), e -> {
+                        clickSound(player);
+                        session.setJewelryMaterial(candidate);
+                        openTailorBench(player, session);
+                    });
+                }
             }
 
-            // Slot 33: Optional Custom Engraving (Hand-crafted at Loom only)
+            // Custom Engraving (Slot 31 for Pins, Slot 34 for Stat Jewelry)
+            int engSlot = isPin ? 31 : 34;
             boolean hasEng = session.hasEngraving();
-            gui.set(33, SwagGui.withGlint(SwagGui.item(Material.NAME_TAG,
+            gui.set(engSlot, SwagGui.withGlint(SwagGui.item(Material.NAME_TAG,
                     hasEng ? "<gold>Engraving Set" : "<yellow>Add Engraving",
                     hasEng
                             ? List.of("<yellow>\"<white>" + Text.escape(session.getEngravingText()) + "<yellow>\"",
@@ -1101,22 +1139,22 @@ public class MenuManager extends Manager implements Listener {
                 }
             });
 
-            // Slot 34: Matched Wedding Ring Pair (FINGER slot only)
+            // Slot 40: Matched Wedding Ring Pair (FINGER slot only)
             if (slot == Garment.FINGER) {
                 boolean wed = session.isWeddingRingMode();
-                gui.set(34, SwagGui.withGlint(SwagGui.item(Material.TOTEM_OF_UNDYING,
+                gui.set(40, SwagGui.withGlint(SwagGui.item(Material.TOTEM_OF_UNDYING,
                         wed ? "<gold>Wedding Ring Pair: Active" : "<gold>Craft Wedding Ring Pair",
                         wed
                                 ? List.of("<gray>Partners: <white>"
                                                 + Text.escape(session.getWeddingPartnerAName() + " & " + session.getWeddingPartnerBName()),
-                                          "<gray>Crafts 2 matched bands at once.",
-                                          "<gray>Protected on death & prevents clothing",
-                                          "<gray>wear within 20 blocks of your spouse.",
+                                          "<gray>Crafts 2 matched bands (costs 2x material).",
+                                          "<gray>Your 1 Primary Wedding Ring stays protected",
+                                          "<gray>on death while your marriage is active.",
                                           "",
                                           "<yellow>Left-Click <gray>to change partners",
                                           "<red>Right-Click <gray>for single ring")
                                 : List.of("<gray>Craft 2 matched wedding bands for",
-                                          "<gray>married partners on the server.",
+                                          "<gray>married partners on the server (2x cost).",
                                           "",
                                           "<yellow>Click to choose partners")
                 ), wed), event -> {
@@ -1218,15 +1256,22 @@ public class MenuManager extends Manager implements Listener {
         List<LocatedGarment> eligible = findPlayerGarments(player).stream()
                 .filter(loc -> {
                     ItemStack st = loc.resolve(player);
-                    return st != null && GarmentItem.isClothingItem(st)
-                            && GarmentItem.getInfusionIds(st).size() < maxInf;
+                    if (st == null) return false;
+                    if (GarmentItem.isClothingItem(st)) {
+                        return GarmentItem.getInfusionIds(st).size() < maxInf;
+                    }
+                    if (GarmentItem.isStatJewelryItem(st)) {
+                        int invUnits = GarmentItem.getJewelryInvestedUnits(st);
+                        return invUnits >= 8 && JewelryMaterial.nextMilestoneUnits(invUnits) > invUnits;
+                    }
+                    return false;
                 })
                 .toList();
 
         if (eligible.isEmpty()) {
             gui.set(13, SwagGui.item(Material.KNOWLEDGE_BOOK, "<gray>No Items Found",
-                    "<gray>Carry or wear custom clothes with",
-                    "<gray>open upgrade slots (max " + maxInf + ")."), null);
+                    "<gray>Carry or wear custom clothes with open",
+                    "<gray>upgrade slots, or jewelry below 1,728."), null);
         }
 
         int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
@@ -1234,6 +1279,44 @@ public class MenuManager extends Manager implements Listener {
             LocatedGarment loc = eligible.get(i);
             ItemStack st = loc.resolve(player);
             if (st == null) continue;
+
+            if (GarmentItem.isStatJewelryItem(st)) {
+                JewelryMaterial jMat = GarmentItem.getJewelryMaterial(st);
+                int curUnits = GarmentItem.getJewelryInvestedUnits(st);
+                int nextUnits = JewelryMaterial.nextMilestoneUnits(curUnits);
+                int delta = Math.max(1, nextUnits - curUnits);
+                NexoHook.IngredientSpec reqSpec = jMat.ingredientSpec(delta);
+                int have = NexoHook.countInStorage(player, reqSpec);
+                Garment slotType = GarmentItem.getSlotType(st);
+
+                ItemStack card = st.clone();
+                card.setAmount(1);
+                var meta = card.getItemMeta();
+                meta.displayName(Text.mini((loc.worn() ? "<gold>[Equipped] " : "")
+                        + "<white>" + Text.escape(GarmentItem.getDesignName(st))));
+                List<String> jLore = new ArrayList<>();
+                jLore.add("<gray>Current: " + jMat.getColorTag() + jMat.getDisplayName()
+                        + " " + JewelryMaterial.milestoneTitleForUnits(curUnits));
+                jLore.add("<gray>Next Step: <white>" + JewelryMaterial.milestoneTitleForUnits(nextUnits));
+                jLore.add("<gray>Add Ore: " + (have >= delta ? "<green>" : "<red>")
+                        + have + "/" + delta + " <white>" + Text.escape(jMat.getUnitLabel()));
+                jLore.add("");
+                jLore.add("<gray>Next Tier Perks:");
+                jLore.addAll(jMat.describePerksAtUnits(nextUnits, slotType));
+                jLore.add("");
+                jLore.add(have >= delta
+                        ? "<yellow>Click to add +" + delta + "x " + Text.escape(jMat.getUnitLabel())
+                        : "<red>Missing materials");
+                meta.lore(jLore.stream().map(Text::mini).toList());
+                card.setItemMeta(meta);
+
+                gui.set(slots[i], card, e -> {
+                    if (tm.upgradeJewelryNextMilestone(player, loc)) {
+                        openRetrofitPicker(player);
+                    }
+                });
+                continue;
+            }
 
             List<String> curInf = GarmentItem.getInfusionIds(st);
             QualityTier tier = GarmentItem.getQualityTier(st);
@@ -1265,6 +1348,7 @@ public class MenuManager extends Manager implements Listener {
 
         gui.open(player);
     }
+
 
     public void openRetrofitBench(Player player, LocatedGarment located) {
         ItemStack target = located.resolve(player);
@@ -1403,6 +1487,90 @@ public class MenuManager extends Manager implements Listener {
             openAtelier(player);
         });
         gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.open(player);
+    }
+
+    // ---- 8b. Melt Down Unequipped Jewelry (85% Return Rounded Down) ----
+
+    public void openMeltPicker(Player player) {
+        String title = Configuration.getGuis().getString("melt.title", "<dark_gray>Melt Jewelry (85%)");
+        SwagGui gui = new SwagGui(5, Text.mini(title));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        gui.set(4, SwagGui.item(Material.BLAST_FURNACE,
+                "<gold>Melt Down Jewelry (85% Return)",
+                "<gray>Melts unequipped jewelry in your inventory",
+                "<gray>and returns <white>85%</white> of its blocks or ingots",
+                "<gray>(rounded down). Unequip items in <white>/swag jewelry</white> first."), null);
+
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        List<Integer> eligibleSlots = new ArrayList<>();
+        for (int s = 0; s < storage.length; s++) {
+            ItemStack st = storage[s];
+            if (GarmentItem.isStatJewelryItem(st) && GarmentItem.getJewelryInvestedUnits(st) >= 8) {
+                eligibleSlots.add(s);
+            }
+        }
+
+        if (eligibleSlots.isEmpty()) {
+            gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK, "<gray>No Meltable Jewelry in Inventory",
+                    "<gray>Unequip stat jewelry (<white>Eyewear, Neck, Wrist, Ring</white>)",
+                    "<gray>from <white>/swag jewelry</white> into your inventory first.",
+                    "<dark_gray>Cosmetic Pins and free admin copies cannot be melted."), null);
+        }
+
+        int[] uiSlots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34};
+        for (int i = 0; i < eligibleSlots.size() && i < uiSlots.length; i++) {
+            int storageSlot = eligibleSlots.get(i);
+            ItemStack st = storage[storageSlot];
+            JewelryMaterial jMat = GarmentItem.getJewelryMaterial(st);
+            if (jMat == null) continue;
+
+            int invested = GarmentItem.getJewelryInvestedUnits(st);
+            int refund = JewelryMaterial.computeMeltRefund(invested);
+            int stacksNeeded = JewelryMaterial.stacksRequiredForUnits(refund);
+            String designId = GarmentItem.getDesignId(st);
+            String gUuid = GarmentItem.getGarmentUuid(st);
+
+            ItemStack card = st.clone();
+            card.setAmount(1);
+            var meta = card.getItemMeta();
+            List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
+            lore.add(Text.mini("<gray>Invested: <white>" + invested + "x " + Text.escape(jMat.getUnitLabel())));
+            lore.add(Text.mini("<gray>85% Return: <green>" + refund + "x " + Text.escape(jMat.getUnitLabel())
+                    + " <dark_gray>(" + stacksNeeded + (stacksNeeded == 1 ? " slot" : " slots") + ")"));
+            if (st.getAmount() > 1) {
+                lore.add(Text.mini("<dark_gray>Melts 1 item from stack of " + st.getAmount()));
+            }
+            if (GarmentItem.isWeddingRing(st)) {
+                lore.add(Text.mini("<red>Warning: Melts this Wedding Ring permanently!"));
+            }
+            lore.add(net.kyori.adventure.text.Component.empty());
+            lore.add(Text.mini("<yellow>Click <gray>to confirm 85% melt-down"));
+            meta.lore(lore);
+            card.setItemMeta(meta);
+
+            gui.set(uiSlots[i], card, e -> {
+                clickSound(player);
+                SwagDialogs.openConfirmMeltJewelry(player, storageSlot, card, designId, gUuid, invested, refund, jMat);
+            });
+        }
+
+        gui.set(36, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
+        gui.set(40, SwagGui.item(Material.DIAMOND, "<light_purple>Open /swag jewelry"), e -> {
+            clickSound(player);
+            openAccessories(player);
+        });
+
+        gui.set(44, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(player);
             player.closeInventory();
         });
@@ -1728,6 +1896,7 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
+
     public void openFactory(Player player, FactoryLine line) {
         FactoryManager fm = CitySwag.getFactoryManager();
         TailorManager tm = CitySwag.getTailorManager();
@@ -1740,6 +1909,13 @@ public class MenuManager extends Manager implements Listener {
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
+        int powerCost = Configuration.getJewelry() != null
+                ? Math.max(0, Configuration.getJewelry().getInt("minetorio-factory-power.power-per-item", 50)) : 50;
+        boolean powerEnabled = Configuration.getJewelry() == null
+                || Configuration.getJewelry().getBoolean("minetorio-factory-power.enabled", true);
+        boolean minetorioPowered = powerEnabled
+                && MinetorioPowerHook.hasAdjacentPower(line.loomBlock(), line.getOwnerUuid(), powerCost);
+
         // Slot 10: Status & Start/Pause Toggle
         Material statusMat = needsMaint ? Material.ORANGE_TERRACOTTA
                 : (line.isRunning() ? Material.LIME_TERRACOTTA : Material.RED_TERRACOTTA);
@@ -1749,7 +1925,11 @@ public class MenuManager extends Manager implements Listener {
         gui.set(10, SwagGui.item(statusMat, statusHead,
                 "<gray>Owner: <gold>" + Text.escape(line.getBrandName()),
                 "<gray>Status: <white>" + Text.escape(line.getLiveStatus()),
-                "<gray>Speed: <white>" + fm.getCycleSeconds(tier) + "s per item",
+                "<gray>Speed: <white>" + fm.getCycleSeconds(tier) + "s base"
+                        + (minetorioPowered ? " <green>(1.5x Minetorio Overclock)" : ""),
+                "<gray>Power: " + (minetorioPowered
+                        ? "<green>Minetorio Battery Connected (-50% wear)"
+                        : "<dark_gray>Unpowered (place adjacent Battery for 1.5x)"),
                 "<gray>Total Crafted: <white>" + line.getTotalCrafted(),
                 "",
                 line.isRunning() ? "<yellow>Click to pause" : "<green>Click to start"), e -> {
@@ -1878,6 +2058,30 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
+        // Slot 34: Target Jewelry Material (for Unlimited 8 / 16 / 32 Jewelry Patterns)
+        JewelryMaterial fMat = line.getJewelryMaterial() == null ? JewelryMaterial.GOLD : line.getJewelryMaterial();
+        int fUnits = switch (tier) {
+            case STANDARD -> 8;
+            case REFINED -> 16;
+            case PRIME -> 32;
+        };
+        NexoHook.IngredientSpec fSpec = fMat.ingredientSpec(fUnits);
+        int fHave = NexoHook.countInInventory(inInv, fSpec);
+        gui.set(34, SwagGui.item(fMat.getGuiIcon(),
+                fMat.getColorTag() + "Jewelry Material: " + fMat.getDisplayName(),
+                "<gray>Used when crafting Unlimited stat",
+                "<gray>jewelry patterns (<white>8 / 16 / 32</white> max).",
+                "<gray>Per Item (" + tier.displayName() + "): "
+                        + (fHave >= fUnits ? "<green>" : "<gray>")
+                        + fHave + "/" + fUnits + " in Input <white>" + Text.escape(fMat.getUnitLabel()),
+                "",
+                "<yellow>Click <gray>to switch material"), e -> {
+            clickSound(player);
+            line.cycleJewelryMaterial();
+            CitySwag.getDatabaseManager().saveFactory(line);
+            openFactory(player, line);
+        });
+
         // Bottom Bar
         gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Studio Menu",
                 "<gray>Open painting, repairs, & lookbook."), e -> {
@@ -1954,6 +2158,10 @@ public class MenuManager extends Manager implements Listener {
         }
 
         TailorManager.SetBonusSnapshot setBonus = CitySwag.getTailorManager().getSetBonusSnapshot(target);
+        JewelryMaterial.AggregatedJewelryProfile tProf = CitySwag.getTailorManager().getJewelryProfile(target.getUniqueId());
+        String weightLine = tProf.effectiveWeightUnits() > 0
+                ? "<gray>Jewelry Weight: <white>" + Math.round(tProf.effectiveWeightUnits()) + " units"
+                : "<dark_gray>Jewelry Weight: 0 units";
         if (setBonus.active()) {
             String bonusTitle = setBonus.bonusPercent() >= 15
                     ? "<gold>5-Piece Brand Set Bonus Active"
@@ -1962,12 +2170,14 @@ public class MenuManager extends Manager implements Listener {
                     bonusTitle,
                     "<gray>Brand: <gold>" + Text.escape(setBonus.brand()),
                     "<gray>Collection: <aqua>" + Text.escape(setBonus.collection()),
-                    "<green>+" + setBonus.bonusPercent() + "% active upgrade & gemstone stats"), true), null);
+                    "<green>+" + setBonus.bonusPercent() + "% active clothing upgrade stats",
+                    weightLine), true), null);
         } else {
             gui.set(22, SwagGui.item(Material.NAME_TAG,
                     "<white>" + Text.escape(target.getName()) + "'s Outfit",
                     "<gray>Clothes: <white>" + wornClothesCount + "/4 <dark_gray>| <gray>Jewelry & Bag: <light_purple>"
-                            + wornAccCount + "/6"), null);
+                            + wornAccCount + "/6",
+                    weightLine), null);
         }
 
         gui.set(36, SwagGui.item(Material.BOOK, "<green>Open Lookbook"), e -> {
@@ -2018,12 +2228,18 @@ public class MenuManager extends Manager implements Listener {
 
         AccessoryLoadout loadout = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
         int maxVis = CitySwag.getRiderRenderer() != null ? CitySwag.getRiderRenderer().getMaxVisiblePerPlayer() : 3;
+        JewelryMaterial.AggregatedJewelryProfile profile = tm.getJewelryProfile(player.getUniqueId());
+        long weightRounded = Math.round(profile.effectiveWeightUnits());
+        String speedLine = profile.walkSpeedPenalty() < -0.001
+                ? "<red>" + Math.round(profile.walkSpeedPenalty() * 100.0) + "% heavy weight walk speed"
+                : "<green>0% slowdown (up to 64 units free)";
 
         gui.set(4, SwagGui.item(Material.DIAMOND,
                 "<light_purple>Equipped Jewelry & Bag",
-                "<gray>Click any custom jewelry piece or bag",
-                "<gray>in your inventory below to equip it.",
-                "<gray>Toggle up to <white>" + maxVis + "</white> slots to render in 3D."), null);
+                "<gray>Click custom jewelry or a bag in your",
+                "<gray>inventory below to equip it (max " + maxVis + " in 3D).",
+                "<gray>Effective Weight: <white>" + weightRounded + " units <dark_gray>| " + speedLine,
+                "<dark_gray>Same material across slots: 100% / 25% / 10%."), null);
 
         int[] itemSlots = {10, 11, 12, 14, 15, 16};
         int[] toggleSlots = {19, 20, 21, 23, 24, 25};
@@ -2037,6 +2253,9 @@ public class MenuManager extends Manager implements Listener {
             ItemStack equipped = loadout.get(slot);
 
             if (GarmentItem.isGarment(equipped)) {
+                if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)) {
+                    GarmentItem.refreshLore(equipped, tm.getInfusions());
+                }
                 ItemStack card = equipped.clone();
                 var meta = card.getItemMeta();
                 List<net.kyori.adventure.text.Component> lore = meta.lore() != null
@@ -2045,7 +2264,7 @@ public class MenuManager extends Manager implements Listener {
                 lore.add(Text.mini("<yellow>Left-Click <gray>to unequip"));
                 if (slot == Garment.BACK) {
                     lore.add(Text.mini("<aqua>Right-Click <gray>to open bag storage"));
-                } else if (slot == Garment.WRIST && "precision_movement".equals(GarmentItem.getGemstoneId(equipped))) {
+                } else if (slot == Garment.WRIST) {
                     lore.add(Text.mini("<gold>Right-Click <gray>to check watch time ("
                             + TailorManager.formatWorldClock(player.getWorld()) + ")"));
                 }
@@ -2056,9 +2275,7 @@ public class MenuManager extends Manager implements Listener {
                     if (e.getClick() == ClickType.RIGHT && slot == Garment.BACK) {
                         clickSound(player);
                         tm.openWornPockets(player);
-                    } else if (e.getClick() == ClickType.RIGHT
-                            && slot == Garment.WRIST
-                            && "precision_movement".equals(GarmentItem.getGemstoneId(equipped))) {
+                    } else if (e.getClick() == ClickType.RIGHT && slot == Garment.WRIST) {
                         clickSound(player);
                         Text.send(player, "watch-time-check", "%time%", TailorManager.formatWorldClock(player.getWorld()));
                     } else if (tm.unequipAccessoryToPlayer(player, slot)) {
@@ -2087,12 +2304,45 @@ public class MenuManager extends Manager implements Listener {
                     tm.toggleAccessory3dVisible(player, slot);
                     openAccessories(player);
                 });
-            } else if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)
-                    && tm.isSpouseNearbyWithMatchedRing(player)) {
-                gui.set(toggleSlots[i], SwagGui.withGlint(SwagGui.item(Material.GOLDEN_APPLE,
-                        "<gold>Spouse Nearby Aura Active",
-                        "<gray>Your clothing does not lose Condition",
-                        "<gray>while within 20 blocks of your partner."), true), null);
+            } else if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)) {
+                boolean yours = GarmentItem.getWeddingSpouseFor(equipped, player.getUniqueId()) != null;
+                boolean married = yours && GarmentItem.isWeddingMarriageStillActive(equipped);
+                boolean isPrimary = married && tm.isProtectedPrimaryWeddingRing(player.getUniqueId(), loadout, equipped);
+                boolean aura = isPrimary && tm.isSpouseNearbyWithActiveWeddingRing(player);
+
+                if (!yours) {
+                    gui.set(toggleSlots[i], SwagGui.item(Material.GRAY_STAINED_GLASS_PANE,
+                            "<gray>Unbound Wedding Ring",
+                            "<gray>Material perks stay active, but",
+                            "<gray>wedding death-protection applies",
+                            "<gray>only to the married couple."), null);
+                } else if (!married) {
+                    gui.set(toggleSlots[i], SwagGui.item(Material.WITHER_ROSE,
+                            "<red>Marriage Ended (No Protection)",
+                            "<gray>You keep this ring and its stats,",
+                            "<gray>but wedding death-protection and",
+                            "<gray>the spouse aura have ended."), null);
+                } else if (isPrimary) {
+                    gui.set(toggleSlots[i], SwagGui.withGlint(SwagGui.item(Material.GOLDEN_APPLE,
+                            "<gold>Primary Wedding Ring (Protected)",
+                            "<green>Protected from dropping on death.",
+                            aura
+                                    ? "<gold>Spouse Aura Active: 0% clothing wear!"
+                                    : "<gray>Within 20 blocks of spouse: 0% clothing wear.",
+                            "<dark_gray>Only 1 wedding ring can be Primary."), true), null);
+                } else {
+                    gui.set(toggleSlots[i], SwagGui.item(Material.NAME_TAG,
+                            "<yellow>Secondary Wedding Ring",
+                            "<gray>Not protected on death right now.",
+                            "<gray>Players with multiple marriages can",
+                            "<gray>protect only 1 Primary Wedding Ring.",
+                            "",
+                            "<yellow>Click to set as Primary Wedding Ring"), e -> {
+                        if (tm.designateEquippedRingAsPrimary(player)) {
+                            openAccessories(player);
+                        }
+                    });
+                }
             } else {
                 gui.set(toggleSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
                         "<dark_gray>" + slot.title() + " Display",
@@ -2103,6 +2353,14 @@ public class MenuManager extends Manager implements Listener {
         gui.set(36, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
             clickSound(player);
             openAtelier(player);
+        });
+
+        gui.set(38, SwagGui.item(Material.BLAST_FURNACE, "<gold>Melt Jewelry (85%)",
+                "<gray>Melt unequipped jewelry in your",
+                "<gray>inventory at a Loom (<white>/swag melt</white>)."), e -> {
+            if (!hasNearbyLoomOrBypass(player)) return;
+            clickSound(player);
+            openMeltPicker(player);
         });
 
         gui.set(40, SwagGui.item(Material.BUNDLE, "<aqua>Open Pockets & Bag",

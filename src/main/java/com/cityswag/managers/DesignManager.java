@@ -253,13 +253,11 @@ public class DesignManager extends Manager implements Listener {
     }
 
     public ItemStack createItem(Design design, Player recipient, int editionNumber) {
-        return GarmentItem.createGarment(
+        return GarmentItem.createAdminCopy(
                 design,
                 recipient.getName(),
                 recipient.getUniqueId(),
                 editionNumber,
-                QualityTier.STANDARD,
-                java.util.List.of(),
                 CitySwag.getTailorManager() != null ? CitySwag.getTailorManager().getInfusions() : java.util.Map.of()
         );
     }

@@ -105,6 +105,13 @@ public final class NexoHook {
         }
     }
 
+    public static ItemStack buildNexoItem(String nexoId, int amount) {
+        ItemStack one = buildNexoItem(nexoId);
+        if (one == null) return null;
+        one.setAmount(Math.clamp(amount, 1, Math.max(1, one.getMaxStackSize())));
+        return one;
+    }
+
     public static boolean isCitySwagItem(ItemStack stack) {
         if (stack == null || !stack.hasItemMeta()) return false;
         CitySwag plugin = CitySwag.getInstance();

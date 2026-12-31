@@ -4,7 +4,8 @@ import com.cityswag.CitySwag;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.ResourcePack;
-import com.cityswag.jewelry.Gemstone;
+import com.cityswag.hooks.MarriageMasterHook;
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -22,13 +23,17 @@ import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.text.DecimalFormat;
 import java.util.*;
 
 /**
  * Factory and PDC metadata inspector/updater for physical CitySwag garments,
- * custom 16x16 jewelry, wearable bags, and 16-use Master Patterns.
+ * Phase 7 custom 6-material jewelry (8 -> 1,728 milestones), cosmetic pins,
+ * wearable bags, and 16-use Master Patterns.
  */
 public final class GarmentItem {
+
+    private static final DecimalFormat ONE_DEC = new DecimalFormat("0.#");
 
     private GarmentItem() {}
 
@@ -87,6 +92,12 @@ public final class GarmentItem {
         return slot != null && slot.isJewelry();
     }
 
+    /** True for the 4 stat-bearing jewelry slots (FACE, NECK, WRIST, FINGER — excludes cosmetic PIN). */
+    public static boolean isStatJewelryItem(ItemStack stack) {
+        Garment slot = getSlotType(stack);
+        return slot == Garment.FACE || slot == Garment.NECK || slot == Garment.WRIST || slot == Garment.FINGER;
+    }
+
     public static boolean isBagItem(ItemStack stack) {
         Garment slot = getSlotType(stack);
         return slot != null && slot.isBag();
@@ -107,7 +118,6 @@ public final class GarmentItem {
         return stack.getItemMeta().getPersistentDataContainer().get(key("garment_uuid"), PersistentDataType.STRING);
     }
 
-    /** Ensures a physical garment or wearable bag gets a unique garment_uuid (and maxStackSize=1) before storing pocket items. */
     public static String ensureGarmentUuid(ItemStack stack) {
         String existing = getGarmentUuid(stack);
         ItemMeta meta = stack.getItemMeta();
@@ -130,10 +140,6 @@ public final class GarmentItem {
         return existing;
     }
 
-    /**
-     * Resets cached pocket count to 0 and strips {@code garment_uuid} on Unlimited un-engraved items so emptied
-     * clothes and wearable bags become stackable again.
-     */
     public static void clearEmptyPocketState(ItemStack stack, Map<String, Infusion> registry) {
         if (!isGarment(stack)) return;
         ItemMeta meta = stack.getItemMeta();
@@ -143,7 +149,9 @@ public final class GarmentItem {
         int edition = data.getOrDefault(key("edition"), PersistentDataType.INTEGER, 0);
         String engraving = data.get(key("engraving"), PersistentDataType.STRING);
         boolean wedding = data.has(key("wedding_partner_a"), PersistentDataType.STRING);
-        if (maxEditions <= 0 && edition <= 0 && (engraving == null || engraving.isBlank()) && !wedding) {
+        int invested = data.getOrDefault(key("jewelry_invested"), PersistentDataType.INTEGER, 0);
+        if (maxEditions <= 0 && edition <= 0 && (engraving == null || engraving.isBlank())
+                && !wedding && invested <= 32) {
             data.remove(key("garment_uuid"));
             if (isBagItem(stack)) {
                 meta.setMaxStackSize(16);
@@ -184,10 +192,22 @@ public final class GarmentItem {
         return QualityTier.fromScore(getQualityScore(stack));
     }
 
-    public static String getGemstoneId(ItemStack stack) {
-        if (!isGarment(stack)) return null;
-        String g = stack.getItemMeta().getPersistentDataContainer().get(key("gemstone"), PersistentDataType.STRING);
-        return (g == null || g.isBlank()) ? null : g.trim().toLowerCase(Locale.ROOT);
+    public static JewelryMaterial getJewelryMaterial(ItemStack stack) {
+        if (!isStatJewelryItem(stack)) return null;
+        String raw = stack.getItemMeta().getPersistentDataContainer().get(key("jewelry_material"), PersistentDataType.STRING);
+        return raw == null || raw.isBlank() ? null : JewelryMaterial.fromId(raw);
+    }
+
+    /**
+     * Exact number of material blocks/ingots actually consumed into this jewelry piece.
+     * Returns 0 for admin test copies, cosmetic pins, or legacy pre-Phase-7 items (anti-dupe guarantee).
+     */
+    public static int getJewelryInvestedUnits(ItemStack stack) {
+        if (!isStatJewelryItem(stack)) return 0;
+        PersistentDataContainer pdc = stack.getItemMeta().getPersistentDataContainer();
+        if (!pdc.has(key("jewelry_material"), PersistentDataType.STRING)) return 0;
+        Integer inv = pdc.get(key("jewelry_invested"), PersistentDataType.INTEGER);
+        return inv == null ? 0 : Math.max(0, inv);
     }
 
     public static String getEngraving(ItemStack stack) {
@@ -204,16 +224,37 @@ public final class GarmentItem {
         return a != null && !a.isBlank() && b != null && !b.isBlank();
     }
 
-    public static UUID getWeddingSpouseFor(ItemStack stack, UUID wearerUuid) {
-        if (wearerUuid == null || !isWeddingRing(stack)) return null;
+    public static UUID[] getWeddingPartnerUuids(ItemStack stack) {
+        if (!isWeddingRing(stack)) return null;
         PersistentDataContainer pdc = stack.getItemMeta().getPersistentDataContainer();
         try {
             UUID a = UUID.fromString(pdc.get(key("wedding_partner_a"), PersistentDataType.STRING));
             UUID b = UUID.fromString(pdc.get(key("wedding_partner_b"), PersistentDataType.STRING));
-            if (wearerUuid.equals(a)) return b;
-            if (wearerUuid.equals(b)) return a;
-        } catch (Exception ignored) {}
+            return new UUID[]{a, b};
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public static UUID getWeddingSpouseFor(ItemStack stack, UUID wearerUuid) {
+        if (wearerUuid == null) return null;
+        UUID[] pair = getWeddingPartnerUuids(stack);
+        if (pair == null) return null;
+        if (wearerUuid.equals(pair[0])) return pair[1];
+        if (wearerUuid.equals(pair[1])) return pair[0];
         return null;
+    }
+
+    /** True only if {@code stack} is a wedding ring AND both stamped partners are STILL married right now. */
+    public static boolean isWeddingMarriageStillActive(ItemStack stack) {
+        UUID[] pair = getWeddingPartnerUuids(stack);
+        if (pair == null) return false;
+        boolean requireMM = Configuration.getJewelry() == null
+                || Configuration.getJewelry().getBoolean("wedding-rings.require-marriage-master-when-installed", true);
+        if (!requireMM || !MarriageMasterHook.isAvailable()) {
+            return true;
+        }
+        return MarriageMasterHook.areMarried(pair[0], pair[1]);
     }
 
     public static int getConditionHits(ItemStack stack) {
@@ -222,7 +263,6 @@ public final class GarmentItem {
         return hits != null ? Math.max(0, hits) : 0;
     }
 
-    /** Returns Condition as an integer percentage from 0 to 100. Solid metal Jewelry stays at 100%. */
     public static int getConditionPercent(ItemStack stack) {
         if (!isGarment(stack) || isJewelryItem(stack)) return 100;
         QualityTier tier = getQualityTier(stack);
@@ -286,17 +326,7 @@ public final class GarmentItem {
         return 0;
     }
 
-    public static String metalTierLabel(QualityTier tier) {
-        QualityTier t = tier == null ? QualityTier.STANDARD : tier;
-        String def = switch (t) {
-            case STANDARD -> "Silver Alloy";
-            case REFINED -> "14K Gold";
-            case PRIME -> "24K Gold";
-        };
-        if (Configuration.getJewelry() == null) return def;
-        return Configuration.getJewelry().getString("metal-tiers." + t.name() + ".label", def);
-    }
-
+    /** Creates an item with default material settings (used for clothes, bags, pins, or admin copies). */
     public static ItemStack createGarment(
             Design design,
             String tailorName,
@@ -306,12 +336,31 @@ public final class GarmentItem {
             List<String> infusionIds,
             Map<String, Infusion> infusionRegistry
     ) {
+        int defaultUnits = (design.getType().isJewelry() && design.getType() != Garment.PIN)
+                ? switch (tier) { case STANDARD -> 8; case REFINED -> 16; case PRIME -> 32; }
+                : 0;
+        JewelryMaterial defaultMat = (design.getType().isJewelry() && design.getType() != Garment.PIN)
+                ? JewelryMaterial.GOLD : null;
         return createGarment(design, tailorName, tailorUuid, editionNumber, tier,
-                infusionIds, infusionRegistry, null, null, null, null, null);
+                infusionIds, infusionRegistry, defaultMat, defaultUnits, null, null, null, null);
+    }
+
+    /** Creates an admin test copy (`jewelry_invested = 0` so free admin copies can never be melted for blocks). */
+    public static ItemStack createAdminCopy(
+            Design design,
+            String recipientName,
+            UUID recipientUuid,
+            int editionNumber,
+            Map<String, Infusion> infusionRegistry
+    ) {
+        JewelryMaterial mat = (design.getType().isJewelry() && design.getType() != Garment.PIN)
+                ? JewelryMaterial.GOLD : null;
+        return createGarment(design, recipientName, recipientUuid, editionNumber, QualityTier.STANDARD,
+                List.of(), infusionRegistry, mat, 0, null, null, null, null);
     }
 
     /**
-     * Creates a freshly crafted physical Clothing piece, Custom Jewelry piece, or Wearable Bag.
+     * Full factory for Clothing, 6-Material Jewelry (8 -> 1,728), Cosmetic Pins, and Wearable Bags.
      */
     public static ItemStack createGarment(
             Design design,
@@ -321,20 +370,30 @@ public final class GarmentItem {
             QualityTier tier,
             List<String> infusionIds,
             Map<String, Infusion> infusionRegistry,
-            String gemstoneId,
+            JewelryMaterial jewelryMaterial,
+            int investedUnits,
             String engravingText,
             UUID weddingPartnerA,
             UUID weddingPartnerB,
             String weddingCoupleNames
     ) {
         Garment slot = design.getType();
+        boolean isStatJewelry = (slot == Garment.FACE || slot == Garment.NECK
+                || slot == Garment.WRIST || slot == Garment.FINGER);
+
+        QualityTier effectiveTier = isStatJewelry && investedUnits >= 8
+                ? JewelryMaterial.qualityTierForUnits(investedUnits)
+                : (tier == null ? QualityTier.STANDARD : tier);
+
         Material baseMat;
         if (slot.isClothing()) {
             baseMat = slot.leatherMaterial;
         } else if (slot.isBag()) {
             baseMat = Material.LEATHER;
+        } else if (slot == Garment.PIN) {
+            baseMat = Material.IRON_NUGGET;
         } else {
-            baseMat = (tier == QualityTier.STANDARD) ? Material.IRON_NUGGET : Material.GOLD_NUGGET;
+            baseMat = (jewelryMaterial == JewelryMaterial.COPPER) ? Material.IRON_NUGGET : Material.GOLD_NUGGET;
         }
 
         ItemStack item = new ItemStack(baseMat);
@@ -347,13 +406,15 @@ public final class GarmentItem {
 
         boolean hasEngraving = engravingText != null && !engravingText.isBlank();
         boolean isWedding = slot == Garment.FINGER && weddingPartnerA != null && weddingPartnerB != null;
-        boolean uniqueCopy = design.isLimitedEdition() || hasEngraving || isWedding;
+        boolean highCarat = isStatJewelry && investedUnits > 32;
+        boolean adminZeroValue = isStatJewelry && investedUnits <= 0;
+        boolean uniqueCopy = design.isLimitedEdition() || hasEngraving || isWedding || highCarat || adminZeroValue;
 
         if (slot.isAccessory()) {
             meta.setMaxStackSize(uniqueCopy ? 1 : 16);
         }
 
-        int quality = tier.qualityScore();
+        int quality = effectiveTier.qualityScore();
         List<String> cleanInfusions = (slot.isClothing() && infusionIds != null && infusionRegistry != null)
                 ? infusionIds.stream()
                     .map(s -> s.trim().toLowerCase(Locale.ROOT))
@@ -381,10 +442,12 @@ public final class GarmentItem {
         setStr(data, "collection", design.getCollection());
         setStr(data, "designer_uuid", design.getDesignerUuid().toString());
         setStr(data, "designer_name", design.getDesignerName());
-        setStr(data, "quality_tier", tier.name());
+        setStr(data, "quality_tier", effectiveTier.name());
         setStr(data, "infusions", String.join(",", cleanInfusions));
-        if (slot.isJewelry() && gemstoneId != null && !gemstoneId.isBlank()) {
-            setStr(data, "gemstone", gemstoneId.trim().toLowerCase(Locale.ROOT));
+
+        if (isStatJewelry && jewelryMaterial != null) {
+            setStr(data, "jewelry_material", jewelryMaterial.name());
+            data.set(key("jewelry_invested"), PersistentDataType.INTEGER, Math.max(0, investedUnits));
         }
         if (hasEngraving) {
             setStr(data, "engraving", engravingText.trim());
@@ -415,7 +478,25 @@ public final class GarmentItem {
         return item;
     }
 
-    /** Rebuilds the item's lore from its current PDC tags (Quality/Metal, Condition, Infusions/Gemstone/Bag capacity, Engravings). */
+    /** Upgrades a single stat-bearing jewelry piece to {@code newInvestedUnits} (stamping unique UUID & maxStack=1). */
+    public static void upgradeJewelryInvestedUnits(
+            ItemStack item,
+            int newInvestedUnits,
+            Map<String, Infusion> infusionRegistry
+    ) {
+        if (!isStatJewelryItem(item)) return;
+        ensureGarmentUuid(item);
+        QualityTier nextTier = JewelryMaterial.qualityTierForUnits(newInvestedUnits);
+        ItemMeta meta = item.getItemMeta();
+        meta.setMaxStackSize(1);
+        PersistentDataContainer data = meta.getPersistentDataContainer();
+        data.set(key("jewelry_invested"), PersistentDataType.INTEGER, Math.max(0, newInvestedUnits));
+        setStr(data, "quality_tier", nextTier.name());
+        data.set(key("quality"), PersistentDataType.INTEGER, nextTier.qualityScore());
+        item.setItemMeta(meta);
+        refreshLore(item, infusionRegistry);
+    }
+
     public static void refreshLore(ItemStack item, Map<String, Infusion> infusionRegistry) {
         if (!isGarment(item)) return;
         ItemMeta meta = item.getItemMeta();
@@ -441,9 +522,18 @@ public final class GarmentItem {
         int quality = getQualityScore(item);
         int condPct = getConditionPercent(item);
 
-        String tierDisplay = (slot != null && slot.isJewelry())
-                ? (tier.colorTag() + metalTierLabel(tier) + " <dark_gray>(" + quality + ")")
-                : tier.badge(quality);
+        JewelryMaterial jMat = getJewelryMaterial(item);
+        int invested = getJewelryInvestedUnits(item);
+
+        String tierDisplay;
+        if (slot == Garment.PIN) {
+            tierDisplay = "<white>Cosmetic Pin";
+        } else if (slot != null && slot.isJewelry() && jMat != null) {
+            String msLabel = invested >= 8 ? JewelryMaterial.milestoneTitleForUnits(invested) : "Sample";
+            tierDisplay = jMat.getColorTag() + jMat.getDisplayName() + " <dark_gray>- <white>" + msLabel;
+        } else {
+            tierDisplay = tier.badge(quality);
+        }
 
         String garmentUuid = data.get(key("garment_uuid"), PersistentDataType.STRING);
         int pocketUsed = (garmentUuid != null && CitySwag.getInstance() != null && CitySwag.getDatabaseManager() != null)
@@ -473,18 +563,31 @@ public final class GarmentItem {
             int cap = getBagCapacityForTier(tier);
             extraFeatureLines.add("<aqua>- Bag Storage <gray>(" + pocketUsed + "/" + cap + " slots)");
             extraFeatureLines.add("<dark_gray>  Equip in /swag jewelry");
+        } else if (slot == Garment.PIN) {
+            extraFeatureLines.add("<gray>- Cosmetic Pin <dark_gray>(0 weight)");
+            String eng = getEngraving(item);
+            if (eng != null) {
+                extraFeatureLines.add("<yellow>\"<white>" + Text.escape(eng) + "<yellow>\"");
+            }
+            extraFeatureLines.add("<dark_gray>Equip in /swag jewelry");
         } else if (slot != null && slot.isJewelry()) {
-            String gemId = getGemstoneId(item);
-            if (gemId != null && CitySwag.getInstance() != null && CitySwag.getTailorManager() != null) {
-                Gemstone gem = CitySwag.getTailorManager().getGemstones().get(gemId);
-                if (gem != null) {
-                    extraFeatureLines.add(gem.badgeLine(tier));
-                }
+            if (jMat != null && invested >= 8) {
+                extraFeatureLines.addAll(jMat.describePerksAtUnits(invested, slot));
+                double effWeight = invested * jMat.density();
+                int meltBack = JewelryMaterial.computeMeltRefund(invested);
+                extraFeatureLines.add("<gray>Invested: <white>" + invested + "x " + jMat.getUnitLabel()
+                        + " <dark_gray>(Weight " + ONE_DEC.format(effWeight) + ")");
+                extraFeatureLines.add("<dark_gray>Melt return (85%): " + meltBack + "x " + jMat.getUnitLabel());
             }
             if (isWeddingRing(item)) {
                 String couple = data.getOrDefault(key("wedding_couple"), PersistentDataType.STRING, "Married Pair");
-                extraFeatureLines.add("<gold>- Wedding Band <gray>(" + Text.escape(couple) + ")");
-                extraFeatureLines.add("<gray>  Protected on death & reduces wear near spouse");
+                if (isWeddingMarriageStillActive(item)) {
+                    extraFeatureLines.add("<gold>- Wedding Band <gray>(" + Text.escape(couple) + ")");
+                    extraFeatureLines.add("<gray>  Set as Primary in /swag jewelry for death protection");
+                } else {
+                    extraFeatureLines.add("<gray>- Former Wedding Band <dark_gray>(" + Text.escape(couple) + ")");
+                    extraFeatureLines.add("<dark_gray>  Marriage ended (wedding protection inactive)");
+                }
             }
             String eng = getEngraving(item);
             if (eng != null) {
@@ -507,7 +610,6 @@ public final class GarmentItem {
         boolean insertedExtras = false;
 
         for (String line : template) {
-            // Solid metal jewelry doesn't degrade in combat, so omit the clothing Condition line on jewelry
             if (slot != null && slot.isJewelry() && line.contains("%condition_badge%")) {
                 continue;
             }

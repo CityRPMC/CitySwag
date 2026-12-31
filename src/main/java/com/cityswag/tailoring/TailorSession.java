@@ -1,6 +1,7 @@
 package com.cityswag.tailoring;
 
 import com.cityswag.designs.Design;
+import com.cityswag.jewelry.JewelryMaterial;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -9,7 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Per-player UI state while configuring a 1-click garment, jewelry, or bag craft at the Tailoring Bench.
+ * Per-player UI state while configuring a 1-click garment, jewelry, pin, or bag craft at the Tailoring Bench.
  */
 @Getter
 public final class TailorSession {
@@ -21,9 +22,11 @@ public final class TailorSession {
     private int fabricOptionIndex = 0;
     private final List<String> selectedInfusions = new ArrayList<>();
 
-    // Phase 6: Custom Jewelry options (1 Gemstone Setting, Custom Engraving, Matched Wedding Ring Pair)
+    // Phase 7: 6-Material Jewelry Resource Sink (8 -> 1,728 strict step milestones)
     @Setter
-    private String selectedGemstoneId = null;
+    private JewelryMaterial jewelryMaterial = JewelryMaterial.GOLD;
+    @Setter
+    private int jewelryMilestoneIndex = 0; // 0..6 -> {8, 16, 32, 64, 256, 576, 1728}
     @Setter
     private String engravingText = null;
     @Setter
@@ -42,6 +45,32 @@ public final class TailorSession {
     public void cycleTier() {
         this.tier = this.tier.next();
         this.fabricOptionIndex = 0;
+        // Keep base milestone synced when cycling tier on clothes/bags
+        this.jewelryMilestoneIndex = switch (this.tier) {
+            case STANDARD -> 0;
+            case REFINED -> 1;
+            case PRIME -> 2;
+        };
+    }
+
+    public void cycleJewelryMaterial() {
+        this.jewelryMaterial = this.jewelryMaterial.next();
+    }
+
+    public void cycleJewelryMilestone(boolean reverse) {
+        int len = JewelryMaterial.MILESTONES.length;
+        this.jewelryMilestoneIndex = Math.floorMod(this.jewelryMilestoneIndex + (reverse ? -1 : 1), len);
+        this.tier = JewelryMaterial.qualityTierForUnits(selectedJewelryUnits());
+    }
+
+    public void setJewelryMilestoneByUnits(int units) {
+        int idx = JewelryMaterial.milestoneIndexForUnits(units);
+        this.jewelryMilestoneIndex = Math.clamp(idx < 0 ? 0 : idx, 0, JewelryMaterial.MILESTONES.length - 1);
+        this.tier = JewelryMaterial.qualityTierForUnits(selectedJewelryUnits());
+    }
+
+    public int selectedJewelryUnits() {
+        return JewelryMaterial.milestoneUnitsAt(this.jewelryMilestoneIndex);
     }
 
     public boolean toggleInfusion(String infusionId, int maxAllowed) {
@@ -52,19 +81,6 @@ public final class TailorSession {
             selectedInfusions.removeFirst();
         }
         selectedInfusions.add(infusionId);
-        return true;
-    }
-
-    public boolean toggleGemstone(String gemstoneId) {
-        if (gemstoneId == null) {
-            this.selectedGemstoneId = null;
-            return false;
-        }
-        if (gemstoneId.equalsIgnoreCase(this.selectedGemstoneId)) {
-            this.selectedGemstoneId = null;
-            return false;
-        }
-        this.selectedGemstoneId = gemstoneId;
         return true;
     }
 

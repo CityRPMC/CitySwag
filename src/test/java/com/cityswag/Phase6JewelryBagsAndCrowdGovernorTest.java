@@ -9,7 +9,7 @@ import com.cityswag.hooks.DiscordWebhook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.jewelry.AccessoryLoadout;
 import com.cityswag.jewelry.AccessoryRiderRenderer;
-import com.cityswag.jewelry.Gemstone;
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.painting.Painting;
 import com.cityswag.painting.Sheets;
 import com.cityswag.painting.SkinCache;
@@ -154,39 +154,22 @@ class Phase6JewelryBagsAndCrowdGovernorTest {
     }
 
     @Test
-    void gemstoneSettingsBagCapacitiesAndStudioMapsWorkForAllNewSlots() throws Exception {
+    void jewelryMaterialsBagCapacitiesAndStudioMapsWorkForAllNewSlots() throws Exception {
         assertEquals(6, GarmentItem.getBagCapacityForTier(QualityTier.STANDARD));
         assertEquals(9, GarmentItem.getBagCapacityForTier(QualityTier.REFINED));
         assertEquals(18, GarmentItem.getBagCapacityForTier(QualityTier.PRIME));
 
-        assertEquals("Silver Alloy", GarmentItem.metalTierLabel(QualityTier.STANDARD));
-        assertEquals("14K Gold", GarmentItem.metalTierLabel(QualityTier.REFINED));
-        assertEquals("24K Gold", GarmentItem.metalTierLabel(QualityTier.PRIME));
-
-        EnumMap<QualityTier, Double> vals = new EnumMap<>(QualityTier.class);
-        vals.put(QualityTier.STANDARD, 0.20);
-        vals.put(QualityTier.REFINED, 0.30);
-        vals.put(QualityTier.PRIME, 0.40);
-        Gemstone lenses = new Gemstone(
-                "tinted_lenses", "Tinted Lenses", Material.TINTED_GLASS,
-                Gemstone.GemEffectType.GLARE_SHIELD, EnumSet.of(Garment.FACE),
-                NexoHook.parseList(List.of("TINTED_GLASS:2", "AMETHYST_SHARD:2")),
-                vals, "-%pct%% Flash & Darkness Blindness"
-        );
-        assertTrue(lenses.supports(Garment.FACE));
-        assertFalse(lenses.supports(Garment.NECK));
-        assertEquals(0.40, lenses.effectValue(QualityTier.PRIME), 1e-6);
-        assertTrue(lenses.badgeLine(QualityTier.PRIME).contains("-40% Flash & Darkness Blindness"));
-
-        // Verify TailorSession gemstone & wedding pair toggles
+        // Verify TailorSession 6-material & milestone cycling + wedding pair toggles
         Design ringDesign = new Design("finger_ring1", "Royal Band", Garment.FINGER,
                 UUID.randomUUID(), "Artist", "Crown", 1L, "Bridal",
                 0, 0, false, 0, 0xFFD700, 1L, 0L, null);
         TailorSession session = new TailorSession(ringDesign);
-        assertTrue(session.toggleGemstone("diamond_care"));
-        assertEquals("diamond_care", session.getSelectedGemstoneId());
-        assertFalse(session.toggleGemstone("diamond_care"));
-        assertNull(session.getSelectedGemstoneId());
+        assertEquals(JewelryMaterial.GOLD, session.getJewelryMaterial());
+        assertEquals(8, session.selectedJewelryUnits());
+        session.cycleJewelryMilestone(false);
+        assertEquals(16, session.selectedJewelryUnits());
+        session.setJewelryMaterial(JewelryMaterial.AZALITE);
+        assertEquals(JewelryMaterial.AZALITE, session.getJewelryMaterial());
 
         UUID pA = UUID.randomUUID();
         UUID pB = UUID.randomUUID();
@@ -210,11 +193,12 @@ class Phase6JewelryBagsAndCrowdGovernorTest {
             assertEquals(160, img.getHeight());
         }
 
-        // Verify 11-field EffectBridge.ActiveFit preserves backward-compatible 8-field constructor
-        EffectBridge.ActiveFit fit = new EffectBridge.ActiveFit(
+        // Verify 14-field EffectBridge.ActiveFit preserves backward-compatible 8-field & 11-field constructors
+        EffectBridge.ActiveFit fit11 = new EffectBridge.ActiveFit(
                 0.1, 0.1, 0.05, true, 0.2, 0.2, 0.5, true, 0.14, 0.07, 0.30);
-        assertEquals(0.14, fit.steadyHandsBonus(), 1e-6);
-        assertEquals(0.07, fit.watchPrecisionBonus(), 1e-6);
-        assertEquals(0.30, fit.glareShieldReduction(), 1e-6);
+        assertEquals(0.14, fit11.steadyHandsBonus(), 1e-6);
+        assertEquals(0.07, fit11.watchPrecisionBonus(), 1e-6);
+        assertEquals(0.30, fit11.glareShieldReduction(), 1e-6);
+        assertEquals(0.0, fit11.gunRecoilReduction(), 1e-6);
     }
 }

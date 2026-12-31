@@ -18,6 +18,8 @@ pockets:
   title: "<dark_gray>Pockets & Bag"
 accessories:
   title: "<dark_gray>Jewelry & Bags"
+melt:
+  title: "<dark_gray>Melt Jewelry (85%)"
 steam:
   title: "<dark_gray>Repair Clothes"
 factory-list:

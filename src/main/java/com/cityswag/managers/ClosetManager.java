@@ -140,8 +140,10 @@ public class ClosetManager extends Manager implements Listener {
             Garment slot = ACCESSORY_ORDER.get(j);
             ItemStack equipped = acc.get(slot);
             if (!GarmentItem.isGarment(equipped)) continue;
-            // Keep Matched Wedding Rings on the wearer's finger unless manually taken off in /swag jewelry
-            if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)) continue;
+            // Keep the player's ONE Primary Active Wedding Ring on their finger unless manually unequipped
+            if (slot == Garment.FINGER && tm.isProtectedPrimaryWeddingRing(player.getUniqueId(), acc, equipped)) {
+                continue;
+            }
             stored.setItem(4 + j, equipped.clone());
             acc.set(slot, null);
             accChanged = true;
@@ -239,8 +241,10 @@ public class ClosetManager extends Manager implements Listener {
             ItemStack wornAcc = acc.get(slot);
             ItemStack incomingAcc = target.getItem(closetCol);
 
-            // Preserve equipped Matched Wedding Ring if the saved Closet outfit has no ring in FINGER
-            if (slot == Garment.FINGER && GarmentItem.isWeddingRing(wornAcc) && incomingAcc == null) {
+            // Preserve equipped Primary Active Wedding Ring if the saved Closet outfit has no ring in FINGER
+            if (slot == Garment.FINGER
+                    && tm.isProtectedPrimaryWeddingRing(player.getUniqueId(), acc, wornAcc)
+                    && incomingAcc == null) {
                 continue;
             }
 

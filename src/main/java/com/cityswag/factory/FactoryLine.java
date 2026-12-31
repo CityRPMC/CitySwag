@@ -1,5 +1,6 @@
 package com.cityswag.factory;
 
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.tailoring.QualityTier;
 import lombok.Getter;
 import lombok.Setter;
@@ -42,6 +43,7 @@ public final class FactoryLine {
 
     private QualityTier tier;
     private int fabricOptionIndex;
+    private JewelryMaterial jewelryMaterial = JewelryMaterial.GOLD;
     private final List<String> infusionIds = new ArrayList<>();
 
     private boolean running;
@@ -163,6 +165,11 @@ public final class FactoryLine {
     public void cycleTier() {
         this.tier = this.tier.next();
         this.fabricOptionIndex = 0;
+        this.progressSeconds = 0;
+    }
+
+    public void cycleJewelryMaterial() {
+        this.jewelryMaterial = (this.jewelryMaterial == null ? JewelryMaterial.GOLD : this.jewelryMaterial).next();
         this.progressSeconds = 0;
     }
 

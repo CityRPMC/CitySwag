@@ -57,6 +57,21 @@ public final class VaultHook {
         }
     }
 
+    public static boolean deposit(OfflinePlayer player, double amount) {
+        if (amount <= 0) return false;
+        Object econ = provider();
+        if (econ == null || player == null) return false;
+        try {
+            Object resp = econ.getClass().getMethod("depositPlayer", OfflinePlayer.class, double.class)
+                    .invoke(econ, player, amount);
+            if (resp == null) return false;
+            Method success = resp.getClass().getMethod("transactionSuccess");
+            return Boolean.TRUE.equals(success.invoke(resp));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static String format(double amount) {
         Object econ = provider();
         if (econ != null) {

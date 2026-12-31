@@ -8,6 +8,7 @@ import com.cityswag.designs.Garment;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.jewelry.AccessoryLoadout;
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.mannequin.Mannequin;
 import com.cityswag.painting.Painting;
 import com.cityswag.tailoring.QualityTier;
@@ -87,8 +88,10 @@ public class DatabaseManager extends Manager {
                     + "id VARCHAR(36) PRIMARY KEY, world VARCHAR(64), loom_x INT, loom_y INT, loom_z INT, "
                     + "input_face VARCHAR(16), owner_uuid VARCHAR(36), owner_name VARCHAR(32), "
                     + "corp_id BIGINT DEFAULT 0, brand_name VARCHAR(64), tier VARCHAR(16), "
-                    + "fabric_idx INT DEFAULT 0, infusions VARCHAR(128), running INT DEFAULT 0, "
+                    + "fabric_idx INT DEFAULT 0, jewelry_mat VARCHAR(16) DEFAULT 'GOLD', "
+                    + "infusions VARCHAR(128), running INT DEFAULT 0, "
                     + "maint_items INT DEFAULT 0, total_crafted INT DEFAULT 0, created_at BIGINT)");
+            addColumnIfMissing(st, "cityswag_factories", "jewelry_mat VARCHAR(16) DEFAULT 'GOLD'");
 
             st.execute("CREATE TABLE IF NOT EXISTS cityswag_closet("
                     + "player_uuid VARCHAR(36), slot_idx INT, name VARCHAR(48), "
@@ -102,7 +105,8 @@ public class DatabaseManager extends Manager {
 
             st.execute("CREATE TABLE IF NOT EXISTS cityswag_accessories("
                     + "player_uuid VARCHAR(36) PRIMARY KEY, contents BLOB, "
-                    + "visible_csv VARCHAR(64), updated_at BIGINT)");
+                    + "visible_csv VARCHAR(64), primary_wedding_uuid VARCHAR(36), updated_at BIGINT)");
+            addColumnIfMissing(st, "cityswag_accessories", "primary_wedding_uuid VARCHAR(36)");
 
             try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_votes")) {
                 while (rs.next()) {
@@ -206,6 +210,7 @@ public class DatabaseManager extends Manager {
                             rs.getInt("total_crafted"),
                             rs.getLong("created_at")
                     );
+                    line.setJewelryMaterial(JewelryMaterial.fromId(rs.getString("jewelry_mat")));
                     factoriesById.put(line.getId(), line);
                 }
             }
@@ -267,6 +272,8 @@ public class DatabaseManager extends Manager {
                         }
                     }
                     loadout.loadVisibleCsv(rs.getString("visible_csv"), maxVisibleRiders);
+                    String primRing = rs.getString("primary_wedding_uuid");
+                    loadout.setPrimaryWeddingRingUuid((primRing == null || primRing.isBlank()) ? null : primRing);
                     loadout.setUpdatedAt(rs.getLong("updated_at"));
                     accessoriesByPlayer.put(owner, loadout);
                 }
@@ -545,6 +552,7 @@ public class DatabaseManager extends Manager {
         String brand = line.getBrandName();
         String tier = line.getTier().name();
         int fabIdx = line.getFabricOptionIndex();
+        String jMat = (line.getJewelryMaterial() == null ? JewelryMaterial.GOLD : line.getJewelryMaterial()).name();
         String infCsv = line.serializedInfusions();
         int run = line.isRunning() ? 1 : 0;
         int maint = line.getItemsSinceMaintenance();
@@ -552,8 +560,8 @@ public class DatabaseManager extends Manager {
 
         this.execute("REPLACE INTO cityswag_factories("
                 + "id, world, loom_x, loom_y, loom_z, input_face, owner_uuid, owner_name, "
-                + "corp_id, brand_name, tier, fabric_idx, infusions, running, maint_items, total_crafted, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", st -> {
+                + "corp_id, brand_name, tier, fabric_idx, jewelry_mat, infusions, running, maint_items, total_crafted, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", st -> {
             st.setString(1, line.getId());
             st.setString(2, line.getWorldName());
             st.setInt(3, line.getLoomX());
@@ -566,11 +574,12 @@ public class DatabaseManager extends Manager {
             st.setString(10, brand);
             st.setString(11, tier);
             st.setInt(12, fabIdx);
-            st.setString(13, infCsv);
-            st.setInt(14, run);
-            st.setInt(15, maint);
-            st.setInt(16, total);
-            st.setLong(17, line.getCreatedAt());
+            st.setString(13, jMat);
+            st.setString(14, infCsv);
+            st.setInt(15, run);
+            st.setInt(16, maint);
+            st.setInt(17, total);
+            st.setLong(18, line.getCreatedAt());
         }, s -> {});
     }
 
@@ -666,14 +675,16 @@ public class DatabaseManager extends Manager {
         accessoriesByPlayer.put(loadout.getPlayerUuid(), loadout);
         byte[] raw = loadout.isEmpty() ? new byte[0] : ItemStack.serializeItemsAsBytes(loadout.toSerializedArray());
         String visCsv = loadout.serializeVisibleCsv();
+        String primWedding = loadout.getPrimaryWeddingRingUuid();
         long updatedAt = System.currentTimeMillis();
         loadout.setUpdatedAt(updatedAt);
-        this.execute("REPLACE INTO cityswag_accessories(player_uuid, contents, visible_csv, updated_at) "
-                + "VALUES (?, ?, ?, ?)", st -> {
+        this.execute("REPLACE INTO cityswag_accessories(player_uuid, contents, visible_csv, primary_wedding_uuid, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?)", st -> {
             st.setString(1, loadout.getPlayerUuid().toString());
             st.setBytes(2, raw);
             st.setString(3, visCsv);
-            st.setLong(4, updatedAt);
+            st.setString(4, primWedding);
+            st.setLong(5, updatedAt);
         }, s -> {});
     }
 

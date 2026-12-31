@@ -2,10 +2,13 @@ package com.cityswag.managers;
 
 import com.cityswag.CitySwag;
 import com.cityswag.designs.Design;
+import com.cityswag.designs.Garment;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
+import com.cityswag.hooks.MinetorioPowerHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.ProtectionHook;
+import com.cityswag.jewelry.JewelryMaterial;
 import com.cityswag.tailoring.GarmentItem;
 import com.cityswag.tailoring.Infusion;
 import com.cityswag.tailoring.QualityTier;
@@ -179,9 +182,24 @@ public class FactoryManager extends Manager implements Listener {
     public int getCycleSeconds(QualityTier tier, UUID ownerUuid) {
         int base = getCycleSeconds(tier);
         if (ownerUuid == null || CitySwag.getTailorManager() == null) return base;
-        double watchBonus = CitySwag.getTailorManager().getActiveFit(ownerUuid).watchPrecisionBonus();
-        if (watchBonus <= 0.0) return base;
-        return Math.max(2, (int) Math.round(base * (1.0 - watchBonus)));
+        double copperSpeed = CitySwag.getTailorManager().getActiveFit(ownerUuid).watchPrecisionBonus();
+        if (copperSpeed <= 0.0) return base;
+        return Math.max(2, (int) Math.round(base * (1.0 - copperSpeed)));
+    }
+
+    public int getMinetorioPowerCost(UUID ownerUuid) {
+        if (Configuration.getJewelry() == null
+                || !Configuration.getJewelry().getBoolean("minetorio-factory-power.enabled", true)) {
+            return 0;
+        }
+        int baseCost = Math.max(1, Configuration.getJewelry().getInt("minetorio-factory-power.power-per-item", 50));
+        if (ownerUuid != null && CitySwag.getTailorManager() != null) {
+            double copperEff = CitySwag.getTailorManager().getActiveFit(ownerUuid).watchPrecisionBonus();
+            if (copperEff > 0.0) {
+                baseCost = Math.max(5, (int) Math.round(baseCost * (1.0 - copperEff)));
+            }
+        }
+        return baseCost;
     }
 
     /** Registers a new 3-block horizontal factory, consuming configured setup parts (2x Advanced Spare Parts). */
@@ -364,11 +382,20 @@ public class FactoryManager extends Manager implements Listener {
             return;
         }
 
-        // 2. Build exact ingredient list for configured QualityTier & compatible selected Upgrades
+        // 2. Build exact ingredient list for configured QualityTier, Factory Jewelry Material (8/16/32) & compatible Upgrades
         TailorManager tm = CitySwag.getTailorManager();
         TailorSession specSession = new TailorSession(activeDesign);
         specSession.setTier(line.getTier());
         specSession.setFabricOptionIndex(line.getFabricOptionIndex());
+        JewelryMaterial factoryMat = line.getJewelryMaterial() != null ? line.getJewelryMaterial() : JewelryMaterial.GOLD;
+        specSession.setJewelryMaterial(factoryMat);
+        int baseUnits = switch (line.getTier()) {
+            case STANDARD -> 8;
+            case REFINED -> 16;
+            case PRIME -> 32;
+        };
+        specSession.setJewelryMilestoneByUnits(baseUnits);
+
         int maxInf = tm.getMaxInfusionsPerGarment();
         for (String infId : line.getInfusionIds()) {
             Infusion inf = tm.getInfusions().get(infId);
@@ -389,6 +416,7 @@ public class FactoryManager extends Manager implements Listener {
         }
 
         // 3. Check Output Barrel capacity before advancing/finishing
+        boolean isStatJewelry = activeDesign.getType().isJewelry() && activeDesign.getType() != Garment.PIN;
         ItemStack outputGarment = GarmentItem.createGarment(
                 activeDesign,
                 line.getBrandName(),
@@ -396,19 +424,30 @@ public class FactoryManager extends Manager implements Listener {
                 0,
                 line.getTier(),
                 specSession.getSelectedInfusions(),
-                tm.getInfusions()
+                tm.getInfusions(),
+                isStatJewelry ? factoryMat : null,
+                isStatJewelry ? baseUnits : 0,
+                null, null, null, null
         );
         if (!canFitSingleItem(outputInv, outputGarment)) {
             line.setLiveStatus("Output Barrel full");
             return;
         }
 
-        // 4. Advance production timer (scaled by owner's Quartz Movement watch bonus when online)
+        // 4. Advance production timer (scaled by owner's Copper Jewelry & adjacent Minetorio Battery PowerGrid)
         int cycleSec = getCycleSeconds(line.getTier(), line.getOwnerUuid());
+        int powerCost = getMinetorioPowerCost(line.getOwnerUuid());
+        boolean gridPowered = powerCost > 0 && MinetorioPowerHook.hasAdjacentPower(loom, line.getOwnerUuid(), powerCost);
+        if (gridPowered) {
+            double mult = Math.max(1.0, Configuration.getJewelry().getDouble("minetorio-factory-power.speed-multiplier", 1.5));
+            cycleSec = Math.max(2, (int) Math.round(cycleSec / mult));
+        }
+
         int nextSec = line.getProgressSeconds() + 1;
         if (nextSec < cycleSec) {
             line.setProgressSeconds(nextSec);
-            line.setLiveStatus("Crafting " + activeDesign.getName() + " (" + (cycleSec - nextSec) + "s)");
+            String pwrTag = gridPowered ? " [Powered]" : "";
+            line.setLiveStatus("Crafting " + activeDesign.getName() + pwrTag + " (" + (cycleSec - nextSec) + "s)");
             return;
         }
 
@@ -417,6 +456,7 @@ public class FactoryManager extends Manager implements Listener {
             line.setProgressSeconds(0);
             return;
         }
+        boolean drainedGrid = gridPowered && MinetorioPowerHook.drainAdjacentPower(loom, line.getOwnerUuid(), powerCost);
 
         ItemStack[] freshIn = inputInv.getStorageContents();
         ItemStack patStack = freshIn[patternSlot];
@@ -434,7 +474,15 @@ public class FactoryManager extends Manager implements Listener {
         CitySwag.getDatabaseManager().incrementMintedCount(activeDesign);
 
         line.setProgressSeconds(0);
-        line.setItemsSinceMaintenance(line.getItemsSinceMaintenance() + 1);
+        // Powered Minetorio cycles & Copper Jewelry reduce mechanical Tune-Up wear
+        boolean halveMaint = drainedGrid && (Configuration.getJewelry() == null
+                || Configuration.getJewelry().getBoolean("minetorio-factory-power.halve-maintenance-wear", true));
+        double copperCare = tm.getActiveFit(line.getOwnerUuid()).watchPrecisionBonus();
+        boolean skipWear = (halveMaint && java.util.concurrent.ThreadLocalRandom.current().nextBoolean())
+                || (copperCare > 0.0 && java.util.concurrent.ThreadLocalRandom.current().nextDouble() < copperCare);
+        if (!skipWear) {
+            line.setItemsSinceMaintenance(line.getItemsSinceMaintenance() + 1);
+        }
         line.setTotalCrafted(line.getTotalCrafted() + 1);
         line.setLiveStatus(line.getItemsSinceMaintenance() >= maintLimit
                 ? "Needs Tune-Up (" + maintLimit + "/" + maintLimit + " runs)"

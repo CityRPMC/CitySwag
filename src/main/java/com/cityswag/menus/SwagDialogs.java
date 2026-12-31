@@ -13,6 +13,8 @@ import com.cityswag.painting.PaintSession;
 import com.cityswag.painting.Painting;
 import com.cityswag.tailoring.TailorSession;
 import com.cityswag.hooks.MarriageMasterHook;
+import com.cityswag.jewelry.JewelryMaterial;
+import com.cityswag.tailoring.GarmentItem;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import io.papermc.paper.dialog.Dialog;
@@ -1014,7 +1016,7 @@ public final class SwagDialogs {
             bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 250));
         }
         bodies.add(DialogBody.plainMessage(Text.mini(
-                "<gray>Crafts two matched wedding bands at once. Married partners wearing their rings stay protected from dropping them on death and prevent clothing wear within 20 blocks of each other."), 250));
+                "<gray>Crafts two matched wedding bands (costs 2x per-ring material). Each player can protect 1 Primary Wedding Ring on death in <white>/swag jewelry</white> while married. If partners divorce, you keep the ring, but wedding protection ends."), 250));
 
         List<DialogInput> inputs = new ArrayList<>();
         inputs.add(DialogInput.singleOption("ring_mode", Text.mini("<gold>Mode"), modeOpts).width(230).build());
@@ -1078,6 +1080,56 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
+    public static void openConfirmMeltJewelry(
+            Player player,
+            int storageSlot,
+            ItemStack previewIcon,
+            String designId,
+            String garmentUuid,
+            int investedUnits,
+            int refundUnits,
+            JewelryMaterial mat
+    ) {
+        int stacksNeeded = JewelryMaterial.stacksRequiredForUnits(refundUnits);
+        String name = GarmentItem.getDesignName(previewIcon);
+
+        List<DialogBody> bodies = List.of(
+                DialogBody.item(previewIcon)
+                        .description(DialogBody.plainMessage(Text.mini(
+                                "<white>" + Text.escape(name)
+                                        + "\n<gray>Invested: <white>" + investedUnits + "x " + Text.escape(mat.getUnitLabel())
+                                        + "\n<gray>85% Return: <green>" + refundUnits + "x " + Text.escape(mat.getUnitLabel())
+                                        + " <dark_gray>(" + stacksNeeded + (stacksNeeded == 1 ? " slot" : " slots") + ")"), 220))
+                        .showTooltip(false)
+                        .build(),
+                DialogBody.plainMessage(Text.mini(
+                        "<red>Melt this jewelry piece permanently? You will receive "
+                                + refundUnits + "x " + Text.escape(mat.getUnitLabel()) + " and cannot undo this."), 250)
+        );
+
+        ActionButton confirm = actionBtn("<gold>Melt (85%)", "", 125, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getTailorManager().meltDownJewelry(player, storageSlot, designId, garmentUuid, investedUnits);
+            CitySwag.getMenuManager().openMeltPicker(player);
+        });
+
+        ActionButton back = actionBtn("<yellow>Cancel", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
+            CitySwag.getMenuManager().openMeltPicker(player);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<gold>Melt Down Jewelry?"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .build())
+                .type(DialogType.confirmation(confirm, back)));
+
+        present(player, dialog);
+    }
+
     // ---- 8. Paper 26.2 Native Dialog Guide (/swag guide) ----
 
     public static void openGuide(Player player) {
@@ -1102,11 +1154,11 @@ public final class SwagDialogs {
 
                 guidePage(player, "<green>3. Crafting", "<green>Crafting & Quality",
                         "<white>1. Crafting at a Loom</white>\n"
-                                + "<gray>Open <white>Tailor</white> at any Loom to craft physical copies. Clothes and Bags use fabric, string, and dyes; Jewelry uses metal tiers (<white>Silver Alloy</white>, <aqua>14K Gold</aqua>, <gold>24K Gold</gold>).</gray>\n\n"
-                                + "<white>2. Quality Tiers</white>\n"
-                                + "<gray>- <white>Standard (45)</white>: Leather / Silver Alloy\n"
-                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool / 14K Gold\n"
-                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute / 24K Gold</gray>\n\n"
+                                + "<gray>Open <white>Tailor</white> at any Loom to craft physical copies. Clothes and Bags use fabric, string, and dyes; stat Jewelry (<white>Eyewear, Neck, Wrist, Ring</white>) uses 8 to 1,728 blocks of Copper, Lapis, Gold, Emerald, or Diamond (or Azalite Ingots). Pins use <white>2x Iron Ingot + 1x Dye</white>.</gray>\n\n"
+                                + "<white>2. Clothing & Bag Quality Tiers</white>\n"
+                                + "<gray>- <white>Standard (45)</white>: Leather (6-slot Bag)\n"
+                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool (9-slot Bag)\n"
+                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute (18-slot Bag)</gray>\n\n"
                                 + "<white>3. 16-Use Patterns & /corp Roles</white>\n"
                                 + "<gray>Company owners can grant <gold>Tailor Garments</gold> and <gold>Print Patterns</gold> in <white>/corp</white> roles. Patterns work for Unlimited clothes, jewelry, and bags at a Loom or inside Factories.</gray>"),
 
@@ -1134,10 +1186,10 @@ public final class SwagDialogs {
                 guidePage(player, "<gold>6. Factories", "<gold>Factories & Shops",
                         "<white>1. Building a Factory</white>\n"
                                 + "<gray>Place two Barrels on opposite sides of a Loom: <white>[Barrel] [Loom] [Barrel]</white>. Sneak + Right-Click the Loom and click <gold>Set Up Factory</gold> (costs <white>2x Advanced Spare Parts</white> from Minetorio).</gray>\n\n"
-                                + "<white>2. Running Batches</white>\n"
-                                + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Barrel direction, and press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel (works for Unlimited clothes, jewelry, and bags).</gray>\n\n"
+                                + "<white>2. Running Batches & Minetorio Power</white>\n"
+                                + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Jewelry Material (8 / 16 / 32 max), and press Start. Placing an authorized <aqua>Minetorio Battery</aqua> next to the Loom runs the factory <white>1.5x faster</white> with <white>50% less Tune-Up wear</white>.</gray>\n\n"
                                 + "<white>3. Maintenance & Retail Shops</white>\n"
-                                + "<gray>Every 32 crafted items, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
+                                + "<gray>Every 32 wear points, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
 
                 guidePage(player, "<aqua>7. Closet & Shops", "<aqua>Closet, Inspect & Mannequins",
                         "<white>1. Wardrobe Closet (/swag closet)</white>\n"
@@ -1147,17 +1199,19 @@ public final class SwagDialogs {
                                 + "<white>3. Storefront Mannequins (/swag mannequin)</white>\n"
                                 + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to create a shop display (max 4 per chunk). Customers right-click it to preview the outfit on themselves.</gray>"),
 
-                guidePage(player, "<light_purple>8. Jewelry & Bags", "<light_purple>Jewelry, Gemstones & Bags",
-                        "<white>1. 6 Accessory Slots (/swag jewelry)</white>\n"
-                                + "<gray>Equip <white>Eyewear</white>, <white>Neck</white>, <white>Bag</white>, <white>Wrist</white>, <white>Ring</white>, and <white>Pin</white> items in <white>/swag jewelry</white>. Toggle which up-to-3 of your Eyewear, Neck, Bag, and Wrist items render visibly in 3D on your character.</gray>\n\n"
-                                + "<white>2. Gemstone Settings (1 per Jewelry Piece)</white>\n"
-                                + "<gray>- <white>Emerald</white>: +0.5 to +1.5 Luck\n"
-                                + "- <white>Diamond</white>: -15% to -40% Condition wear on worn clothes\n"
-                                + "- <white>Amethyst</white>: +8% to +20% steadier timing checks\n"
-                                + "- <white>Quartz Movement</white> (Wrist): +4% to +10% faster factory cycles & live time check\n"
-                                + "- <white>Tinted Lenses</white> (Eyewear): -20% to -40% flash & darkness blindness duration</gray>\n\n"
-                                + "<white>3. Wearable Bags & Wedding Rings</white>\n"
-                                + "<gray>Wearable Bags add <white>6 / 9 / 18</white> slots in <white>/swag pockets</white>. Hand-crafted <gold>Matched Wedding Ring Pairs</gold> stay protected on death and stop clothing wear while within 20 blocks of your spouse.</gray>")
+                guidePage(player, "<light_purple>8. Jewelry & Bags", "<light_purple>Jewelry Materials, Melting & Bags",
+                        "<white>1. 6 Jewelry Materials (8 to 1,728 Milestones)</white>\n"
+                                + "<gray>Craft Eyewear, Neck, Wrist, and Rings from <white>Copper, Lapis, Gold, Emerald, Diamond</white> blocks, or <white>Azalite Ingots</white> across 7 strict milestones (<white>8, 16, 32, 64, 256, 576, 1,728</white>). Artists can add more ore step-by-step in <white>Add Upgrades</white>. Duplicate materials give <white>100% / 25% / 10%</white> stats, and wearing over 64 weight units slows walk speed (up to -18%).</gray>\n\n"
+                                + "<white>2. Material Perks & 85% Melting (/swag melt)</white>\n"
+                                + "<gray>- <white>Copper</white>: Factory speed, CityMines bonus ore & repair speed\n"
+                                + "- <white>Lapis</white>: Gun recoil reduction, flash shield, steady timing & XP\n"
+                                + "- <white>Gold</white>: Boosts worn clothing upgrades, lowers wear & PvP trophy chance\n"
+                                + "- <white>Emerald</white>: +0.5 to +4.0 Luck & LiteFish sale bonus\n"
+                                + "- <white>Diamond</white>: Armor Toughness, bullet/blast, bleed/crash & wear resist\n"
+                                + "- <white>Azalite</white>: +0.25 to +2.0 Hearts, bullet/headshot resist, mine bonus & 0.6x light weight\n"
+                                + "Use <white>/swag melt</white> at a Loom to melt unequipped jewelry for <white>85%</white> back (rounded down).</gray>\n\n"
+                                + "<white>3. Primary Wedding Ring & Wearable Bags</white>\n"
+                                + "<gray>You can protect <white>1 Primary Wedding Ring</white> on death in <white>/swag jewelry</white> while actively married (if you divorce, you keep the ring, but wedding protection ends). Wearable Bags add <white>6 / 9 / 18</white> slots in <white>/swag pockets</white>.</gray>")
         );
 
         ActionButton closeBtn = actionBtn("<gray>Close", "", 130, (v, a) -> {

@@ -1,5 +1,5 @@
-# Custom Jewelry, Wearable Bags, Gemstone Settings, Wedding Rings, and Crowd-Proof 3D Riders.
-# Supports both vanilla materials ("GOLD_INGOT:3") and Nexo items ("nexo:blue_cyber_ingot:2").
+# Phase 7 Custom Jewelry Resource Sink (8 -> 1,728), Weight Slowdown, Melting, Wearable Bags,
+# Wedding Rings, Default-OFF Pickpocketing, Minetorio Factory Power, and Crowd-Proof 3D Riders.
 
 rider-renderer:
   enabled: true
@@ -12,11 +12,63 @@ rider-renderer:
   max-packets-per-tick: 160
   show-riders-to-self: false
 
+pickpocketing:
+  # Default OFF at launch for both worn clothes and equipped jewelry
+  allow-clothing-theft: false
+  allow-jewelry-theft: false
+
 brand-set-bonus:
   # Matching Brand + Collection jewelry counts toward the 4-piece +10% outfit bonus
   jewelry-acts-as-wildcard: true
   # Wearing 4 matching clothes + at least 1 matching jewelry upgrades +10% -> +15%
   five-piece-multiplier: 1.15
+
+weight-encumbrance:
+  enabled: true
+  # Effective weight <= 64 units has 0% speed slowdown
+  free-weight-units: 64.0
+  # Reference max weight (4 x 1,728 x 1.25 = 8,640) where penalty reaches max-speed-penalty
+  max-weight-units: 8640.0
+  max-speed-penalty: 0.18
+
+melting:
+  enabled: true
+  # Players can melt down jewelry at a Loom for 85% of invested blocks/ingots back (rounded down)
+  return-rate: 0.85
+
+pins:
+  # Cosmetic PIN slot recipe (0 stats, 0 weight, stackable, Factory-friendly)
+  iron-ingots: 2
+  dyes: 1
+
+materials:
+  COPPER:
+    item: "COPPER_BLOCK"
+    density: 1.25
+  LAPIS:
+    item: "LAPIS_BLOCK"
+    density: 1.00
+  GOLD:
+    item: "GOLD_BLOCK"
+    density: 1.25
+  EMERALD:
+    item: "EMERALD_BLOCK"
+    density: 1.00
+  DIAMOND:
+    item: "DIAMOND_BLOCK"
+    density: 1.00
+  AZALITE:
+    item: "nexo:blue_cyber_ingot"
+    density: 0.60
+
+minetorio-factory-power:
+  enabled: true
+  # Power drained from an adjacent Minetorio Battery / PowerGrid per completed craft cycle
+  power-per-item: 50
+  # Cycle speed multiplier when powered (1.5 = 1.5x faster production)
+  speed-multiplier: 1.5
+  # 50% chance to skip mechanical Tune-Up wear on powered cycles (doubles runs per Tune-Up)
+  halve-maintenance-wear: true
 
 bags:
   fabric-count: 5
@@ -34,98 +86,7 @@ bags:
     PRIME:
       - "GOLD_INGOT:2"
 
-metal-tiers:
-  STANDARD:
-    label: "Silver Alloy"
-    ingredients:
-      - "IRON_INGOT:2"
-      - "COPPER_INGOT:2"
-    fee: 0.0
-  REFINED:
-    label: "14K Gold"
-    ingredients:
-      - "GOLD_INGOT:3"
-      - "QUARTZ:2"
-    fee: 0.0
-  PRIME:
-    label: "24K Gold"
-    ingredients:
-      - "GOLD_BLOCK:1"
-      - "HONEYCOMB:1"
-    fee: 0.0
-
 wedding-rings:
   enabled: true
   require-marriage-master-when-installed: true
   partner-radius: 20.0
-  extra-ingredients:
-    - "DIAMOND:2"
-    - "GOLD_INGOT:2"
-
-gemstones:
-  emerald_luck:
-    name: "Emerald Setting"
-    icon: "EMERALD"
-    type: "LUCK"
-    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
-    ingredients:
-      - "EMERALD:2"
-    value-by-tier:
-      STANDARD: 0.5
-      REFINED: 1.0
-      PRIME: 1.5
-    description: "+%value% Luck"
-
-  diamond_care:
-    name: "Diamond Setting"
-    icon: "DIAMOND"
-    type: "OUTFIT_CARE"
-    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
-    ingredients:
-      - "DIAMOND:2"
-    value-by-tier:
-      STANDARD: 0.15
-      REFINED: 0.25
-      PRIME: 0.40
-    description: "-%pct%% Clothing Condition Wear"
-
-  amethyst_focus:
-    name: "Amethyst Setting"
-    icon: "AMETHYST_SHARD"
-    type: "STEADY_HANDS"
-    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
-    ingredients:
-      - "AMETHYST_SHARD:4"
-    value-by-tier:
-      STANDARD: 0.08
-      REFINED: 0.14
-      PRIME: 0.20
-    description: "+%pct%% Steadier Timing Checks"
-
-  precision_movement:
-    name: "Quartz Movement"
-    icon: "QUARTZ"
-    type: "WATCH_PRECISION"
-    allowed-slots: ["WRIST"]
-    ingredients:
-      - "QUARTZ:4"
-      - "REDSTONE:2"
-    value-by-tier:
-      STANDARD: 0.04
-      REFINED: 0.07
-      PRIME: 0.10
-    description: "+%pct%% Faster Bench Speed & Time Check"
-
-  tinted_lenses:
-    name: "Tinted Lenses"
-    icon: "TINTED_GLASS"
-    type: "GLARE_SHIELD"
-    allowed-slots: ["FACE"]
-    ingredients:
-      - "TINTED_GLASS:2"
-      - "AMETHYST_SHARD:2"
-    value-by-tier:
-      STANDARD: 0.20
-      REFINED: 0.30
-      PRIME: 0.40
-    description: "-%pct%% Flash & Darkness Blindness"

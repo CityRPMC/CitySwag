@@ -2,6 +2,7 @@ package com.cityswag;
 
 import com.cityswag.api.EffectBridge;
 import com.cityswag.commands.SwagCommand;
+import com.cityswag.hooks.EcosystemJewelryHooks;
 import com.cityswag.jewelry.AccessoryRiderRenderer;
 import com.cityswag.managers.ClosetManager;
 import com.cityswag.managers.DatabaseManager;
@@ -33,6 +34,7 @@ public class CitySwag extends JavaPlugin {
     private ClosetManager closetManager;
     private MannequinManager mannequinManager;
     private AccessoryRiderRenderer riderRenderer;
+    private EcosystemJewelryHooks ecosystemHooks;
     private MenuManager menuManager;
     private PaintManager paintManager;
 
@@ -58,6 +60,8 @@ public class CitySwag extends JavaPlugin {
             this.mannequinManager.setup();
             this.riderRenderer = new AccessoryRiderRenderer(this);
             this.riderRenderer.setup();
+            this.ecosystemHooks = new EcosystemJewelryHooks(this);
+            this.ecosystemHooks.setup();
             this.menuManager = new MenuManager(this);
             this.menuManager.setup();
             this.paintManager = new PaintManager(this);
@@ -97,6 +101,7 @@ public class CitySwag extends JavaPlugin {
     public void onDisable() {
         if (this.menuManager != null) this.menuManager.close();
         if (this.paintManager != null) this.paintManager.close();
+        if (this.ecosystemHooks != null) this.ecosystemHooks.close();
         if (this.riderRenderer != null) this.riderRenderer.close();
         if (this.mannequinManager != null) this.mannequinManager.close();
         if (this.closetManager != null) this.closetManager.close();

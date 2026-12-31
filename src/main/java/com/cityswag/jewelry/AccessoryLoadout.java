@@ -24,6 +24,12 @@ public final class AccessoryLoadout {
     private final EnumMap<Garment, ItemStack> equipped = new EnumMap<>(Garment.class);
     /** Subset of RIDER_ELIGIBLE (at most maxVisible, default 3) chosen to render in 3D. */
     private final EnumSet<Garment> visible3dSlots = EnumSet.of(Garment.BACK, Garment.NECK, Garment.FACE);
+    /**
+     * Unique garment_uuid of the single Wedding Ring designated as this player's Primary Protected Ring.
+     * Players with multiple spouses can only protect ONE primary wedding ring at a time.
+     */
+    @Setter
+    private String primaryWeddingRingUuid = null;
     @Setter
     private long updatedAt;
 
@@ -137,6 +143,11 @@ public final class AccessoryLoadout {
                 equipped.put(SLOTS.get(i), copy);
             }
         }
+    }
+
+    public boolean isPrimaryWeddingRingUuid(String garmentUuid) {
+        return garmentUuid != null && !garmentUuid.isBlank()
+                && garmentUuid.equals(primaryWeddingRingUuid);
     }
 
     public String serializeVisibleCsv() {

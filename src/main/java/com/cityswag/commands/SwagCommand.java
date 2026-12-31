@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
-            "menu", "guide", "jewelry", "bag", "drafts", "layers", "presets", "template", "paint",
+            "menu", "guide", "jewelry", "melt", "bag", "drafts", "layers", "presets", "template", "paint",
             "make", "tailor", "upgrades", "pockets", "closet", "inspect",
             "repair", "factory", "mannequin", "lookbook", "designs", "staff", "reload"
     );
@@ -131,6 +131,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
                 CitySwag.getMenuManager().openAccessories(player);
+            }
+            case "melt", "meltdown", "salvage" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null || !requireLoomIfNotAdmin(player)) return true;
+                CitySwag.getMenuManager().openMeltPicker(player);
             }
             case "closet", "wardrobe" -> {
                 Player player = requireUseOrDesign(sender);
@@ -318,6 +323,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
             case "atelier", "menu", "guide", "jewelry", "accessories", "accessory", "acc",
+                 "melt", "meltdown", "salvage",
                  "bag", "backpack", "pockets", "closet", "wardrobe", "inspect", "fit",
                  "steam", "repair", "lookbook", "designs" ->
                     sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
