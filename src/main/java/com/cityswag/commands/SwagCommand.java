@@ -2,9 +2,13 @@ package com.cityswag.commands;
 
 import com.cityswag.CitySwag;
 import com.cityswag.designs.Garment;
+import com.cityswag.factory.FactoryLine;
+import com.cityswag.menus.SwagDialogs;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -17,13 +21,13 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
- * Native command router and tab-completer for /swag (/cityswag).
+ * Command router and tab-completer for /swag (/cityswag).
  */
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
-            "menu", "drafts", "layers", "presets", "template", "paint",
-            "make", "tailor", "upgrades", "pockets", "repair",
+            "menu", "guide", "drafts", "layers", "presets", "template", "paint",
+            "make", "tailor", "upgrades", "pockets", "repair", "factory",
             "lookbook", "designs", "staff", "reload"
     );
 
@@ -49,6 +53,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
                 CitySwag.getMenuManager().openAtelier(player);
+            }
+            case "guide", "handbook" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null) return true;
+                SwagDialogs.openGuide(player);
             }
             case "drafts" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
@@ -120,6 +129,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 if (player == null || !requireLoomIfNotAdmin(player)) return true;
                 CitySwag.getMenuManager().openSteamRepair(player);
             }
+            case "factory", "factories" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                handleFactoryCommand(player, args);
+            }
             case "designs", "lookbook" -> {
                 Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
@@ -140,6 +154,35 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                     .forEach(line -> sender.sendMessage(Text.mini(line)));
         }
         return true;
+    }
+
+    private static void handleFactoryCommand(Player player, String[] args) {
+        if (args.length >= 2 && args[1].equalsIgnoreCase("list")) {
+            CitySwag.getMenuManager().openFactoryList(player);
+            return;
+        }
+        Block target = player.getTargetBlockExact(5);
+        if (target == null || (target.getType() != Material.LOOM && target.getType() != Material.BARREL)) {
+            target = CitySwag.getPaintManager().getNearbyRememberedLoom(player);
+        }
+        if (target != null) {
+            FactoryLine existing = CitySwag.getFactoryManager().getFactoryAt(target);
+            if (existing != null) {
+                if (!CitySwag.getFactoryManager().canAccess(player, existing)) {
+                    Text.send(player, "factory-protected", "%brand%", existing.getBrandName());
+                    return;
+                }
+                CitySwag.getMenuManager().openFactory(player, existing);
+                return;
+            }
+            if (target.getType() == Material.LOOM
+                    && CitySwag.getFactoryManager().detectUnregisteredLayout(target) != null) {
+                CitySwag.getPaintManager().setRememberedLoom(player, target);
+                SwagDialogs.openFactorySetup(player, target);
+                return;
+            }
+        }
+        CitySwag.getMenuManager().openFactoryList(player);
     }
 
     private static boolean requireLoomIfNotAdmin(Player player) {
@@ -191,6 +234,9 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 return Arrays.stream(Garment.values()).map(Garment::id)
                         .filter(id -> id.startsWith(prefix)).toList();
             }
+            if (sub.equals("factory") && sender.hasPermission("cityswag.design")) {
+                return List.of("list", "create").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
             if (sub.equals("designs") || sub.equals("lookbook")
                     || (sub.equals("staff") && sender.hasPermission("cityswag.command.staff"))) {
                 return Bukkit.getOnlinePlayers().stream().map(Player::getName)
@@ -205,7 +251,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
-            case "atelier", "menu", "tailor", "infuse", "upgrades", "pockets", "steam", "repair", "lookbook", "designs" ->
+            case "atelier", "menu", "guide", "tailor", "infuse", "upgrades", "pockets", "steam", "repair", "lookbook", "designs" ->
                     sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
             default -> sender.hasPermission("cityswag.design");
         };

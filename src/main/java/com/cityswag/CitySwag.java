@@ -3,6 +3,7 @@ package com.cityswag;
 import com.cityswag.commands.SwagCommand;
 import com.cityswag.managers.DatabaseManager;
 import com.cityswag.managers.DesignManager;
+import com.cityswag.managers.FactoryManager;
 import com.cityswag.managers.MenuManager;
 import com.cityswag.managers.PaintManager;
 import com.cityswag.managers.TailorManager;
@@ -23,6 +24,7 @@ public class CitySwag extends JavaPlugin {
     private TempPackServer tempPackServer;
     private DesignManager designManager;
     private TailorManager tailorManager;
+    private FactoryManager factoryManager;
     private MenuManager menuManager;
     private PaintManager paintManager;
 
@@ -39,6 +41,8 @@ public class CitySwag extends JavaPlugin {
             this.designManager.setup();
             this.tailorManager = new TailorManager(this);
             this.tailorManager.setup();
+            this.factoryManager = new FactoryManager(this);
+            this.factoryManager.setup();
             this.menuManager = new MenuManager(this);
             this.menuManager.setup();
             this.paintManager = new PaintManager(this);
@@ -74,8 +78,8 @@ public class CitySwag extends JavaPlugin {
     @Override
     public void onDisable() {
         if (this.menuManager != null) this.menuManager.close();
-        // Saves open paintings and pockets before database closes
         if (this.paintManager != null) this.paintManager.close();
+        if (this.factoryManager != null) this.factoryManager.close();
         if (this.tailorManager != null) this.tailorManager.close();
         if (this.designManager != null) this.designManager.close();
         if (this.tempPackServer != null) this.tempPackServer.close();
@@ -97,6 +101,10 @@ public class CitySwag extends JavaPlugin {
 
     public static TailorManager getTailorManager() {
         return instance.tailorManager;
+    }
+
+    public static FactoryManager getFactoryManager() {
+        return instance.factoryManager;
     }
 
     public static MenuManager getMenuManager() {

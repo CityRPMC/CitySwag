@@ -173,7 +173,6 @@ public final class GarmentItem {
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_DYE, ItemFlag.HIDE_UNBREAKABLE);
 
-        String garmentUuid = UUID.randomUUID().toString();
         int quality = tier.qualityScore();
         List<String> cleanInfusions = infusionIds == null ? List.of() : infusionIds.stream()
                 .map(s -> s.trim().toLowerCase(Locale.ROOT))
@@ -182,25 +181,32 @@ public final class GarmentItem {
                 .toList();
 
         PersistentDataContainer data = meta.getPersistentDataContainer();
-        setStr(data, "garment_uuid", garmentUuid);
+        // Unlimited designs omit unique per-copy IDs/timestamps at craft time so brand-new copies
+        // match via ItemStack.isSimilar() inside CityCorp ChestShops; Cargo Pockets stamp garment_uuid
+        // lazily on first /swag pockets open. Limited Editions get unique serials immediately.
+        if (design.isLimitedEdition()) {
+            setStr(data, "garment_uuid", UUID.randomUUID().toString());
+            setStr(data, "copier_uuid", tailorUuid != null ? tailorUuid.toString() : "");
+            setStr(data, "copier_name", tailorName != null ? tailorName : "");
+            data.set(key("edition"), PersistentDataType.INTEGER, Math.max(1, editionNumber));
+            data.set(key("copied_at"), PersistentDataType.LONG, System.currentTimeMillis());
+        } else {
+            data.set(key("edition"), PersistentDataType.INTEGER, 0);
+        }
         setStr(data, "design_id", design.getId());
         setStr(data, "design_name", design.getName());
         setStr(data, "brand_name", design.getBrandName());
         setStr(data, "collection", design.getCollection());
         setStr(data, "designer_uuid", design.getDesignerUuid().toString());
         setStr(data, "designer_name", design.getDesignerName());
-        setStr(data, "copier_uuid", tailorUuid.toString());
-        setStr(data, "copier_name", tailorName);
         setStr(data, "quality_tier", tier.name());
         setStr(data, "infusions", String.join(",", cleanInfusions));
         data.set(key("corp_id"), PersistentDataType.LONG, design.getCorpId());
-        data.set(key("edition"), PersistentDataType.INTEGER, editionNumber);
         data.set(key("max_editions"), PersistentDataType.INTEGER, design.getMaxEditions());
         data.set(key("quality"), PersistentDataType.INTEGER, quality);
         data.set(key("condition_hits"), PersistentDataType.INTEGER, 0);
         data.set(key("pocket_used"), PersistentDataType.INTEGER, 0);
         data.set(key("designed_at"), PersistentDataType.LONG, design.getCreatedAt());
-        data.set(key("copied_at"), PersistentDataType.LONG, System.currentTimeMillis());
         item.setItemMeta(meta);
 
         item.setData(DataComponentTypes.ITEM_NAME, Component.text(design.getName()));
@@ -245,8 +251,8 @@ public final class GarmentItem {
         data.set(key("pocket_used"), PersistentDataType.INTEGER, pocketUsed);
 
         String editionStr = maxEditions > 0
-                ? ("#" + edition + "/" + maxEditions)
-                : ("#" + edition);
+                ? ("#" + Math.max(1, edition) + "/" + maxEditions)
+                : (edition > 0 ? ("#" + edition) : "Unlimited");
         String dateStr = CitySwag.getDesignManager().formatDate(designedAt);
 
         List<String> template = Configuration.getConfig().getStringList("lang.item-lore");
@@ -410,8 +416,8 @@ public final class GarmentItem {
                 Text.mini("<gray>Brand: <gold>" + Text.escape(brand) + " <dark_gray>(" + slot + ")"),
                 Text.mini("<gray>Uses left: <aqua>" + uses + "/" + max),
                 Component.empty(),
-                Text.mini("<gray>Keep in your inventory to craft"),
-                Text.mini("<gray>this item at a Loom."),
+                Text.mini("<gray>Craft at a Loom or place inside"),
+                Text.mini("<gray>a Factory Input Barrel."),
                 Text.mini("<dark_gray>ID: " + Text.escape(id))
         ));
         stack.setItemMeta(meta);

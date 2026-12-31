@@ -17,6 +17,7 @@ public final class CityCorpHook {
 
     public static final String PERM_TAILOR_GARMENTS = "TAILOR_GARMENTS";
     public static final String PERM_PRINT_PATTERNS = "PRINT_PATTERNS";
+    public static final String PERM_MANAGE_FACTORIES = "MANAGE_FACTORIES";
 
     public record CorpSummary(long id, String name, double balance, boolean owner) {}
     public record CorpPermGrant(long corpId, long positionId, String permId) {}
@@ -47,6 +48,8 @@ public final class CityCorpHook {
                         "Craft clothes from company designs.");
                 injectPermConfig(ccConfig, PERM_PRINT_PATTERNS, "Print Patterns",
                         "Print 16-use patterns from company designs.");
+                injectPermConfig(ccConfig, PERM_MANAGE_FACTORIES, "Manage Factories",
+                        "Set up and run company clothing factories.");
             }
 
             // 2. Instantiate CorpPermission(String id, Class<T> type) if not yet registered
@@ -64,6 +67,11 @@ public final class CityCorpHook {
                 Object p = ctor.newInstance(PERM_PRINT_PATTERNS, Void.class);
                 ensurePermLabels(permClass, p, "Print Patterns",
                         "Print 16-use patterns from company designs.");
+            }
+            if (!reg.containsKey(PERM_MANAGE_FACTORIES)) {
+                Object p = ctor.newInstance(PERM_MANAGE_FACTORIES, Void.class);
+                ensurePermLabels(permClass, p, "Manage Factories",
+                        "Set up and run company clothing factories.");
             }
             return true;
         } catch (Throwable ignored) {
@@ -143,7 +151,9 @@ public final class CityCorpHook {
                     if (perms == null) continue;
                     for (Object p : perms) {
                         String id = String.valueOf(p.getClass().getMethod("getId").invoke(p));
-                        if (PERM_TAILOR_GARMENTS.equals(id) || PERM_PRINT_PATTERNS.equals(id)) {
+                        if (PERM_TAILOR_GARMENTS.equals(id)
+                                || PERM_PRINT_PATTERNS.equals(id)
+                                || PERM_MANAGE_FACTORIES.equals(id)) {
                             active.add(new CorpPermGrant(corpId, posId, id));
                         }
                     }
@@ -246,6 +256,20 @@ public final class CityCorpHook {
             if (bal < amount) return false;
             Method withdraw = corp.getClass().getMethod("withdraw", OfflinePlayer.class, double.class);
             return Boolean.TRUE.equals(withdraw.invoke(corp, actor, amount));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Returns true if {@code loc} is registered as an active CityCorp ChestShop container or sign. */
+    public static boolean isShopBlock(org.bukkit.Location loc) {
+        if (!isAvailable() || loc == null) return false;
+        try {
+            Plugin cc = Bukkit.getPluginManager().getPlugin("CityCorp");
+            if (cc == null) return false;
+            Object shopManager = cc.getClass().getMethod("getShopManager").invoke(null);
+            if (shopManager == null) return false;
+            return shopManager.getClass().getMethod("getShop", org.bukkit.Location.class).invoke(shopManager, loc) != null;
         } catch (Throwable ignored) {
             return false;
         }

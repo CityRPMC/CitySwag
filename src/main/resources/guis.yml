@@ -18,6 +18,10 @@ pockets:
   title: "<dark_gray>Pockets"
 steam:
   title: "<dark_gray>Repair Clothes"
+factory-list:
+  title: "<dark_gray>Factories"
+factory:
+  title: "<dark_gray>Factory: %brand%"
 lookbook:
   title: "<dark_gray>Lookbook (%page%)"
 staff:

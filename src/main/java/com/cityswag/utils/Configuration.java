@@ -20,6 +20,8 @@ public final class Configuration {
     private static FileConfiguration tailoring;
     @Getter
     private static FileConfiguration infusions;
+    @Getter
+    private static FileConfiguration factories;
 
     private Configuration() {}
 
@@ -28,6 +30,7 @@ public final class Configuration {
         guis = loadFile(plugin, "guis.yml");
         tailoring = loadFile(plugin, "tailoring.yml");
         infusions = loadFile(plugin, "infusions.yml");
+        factories = loadFile(plugin, "factories.yml");
     }
 
     private static FileConfiguration loadFile(JavaPlugin plugin, String name) {

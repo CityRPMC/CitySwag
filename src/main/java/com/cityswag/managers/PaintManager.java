@@ -481,19 +481,39 @@ public class PaintManager extends Manager implements Listener {
 
         if (event.getHand() == EquipmentSlot.HAND
                 && event.getAction() == Action.RIGHT_CLICK_BLOCK
-                && player.isSneaking()
                 && event.getClickedBlock() != null
                 && event.getClickedBlock().getType() == Material.LOOM) {
-            event.setCancelled(true);
-            if (!player.hasPermission("cityswag.design") && !player.hasPermission("cityswag.use")) {
-                Text.send(player, "no-permission");
+            var factory = CitySwag.getFactoryManager().getFactoryAt(event.getClickedBlock());
+            if (factory != null) {
+                event.setCancelled(true);
+                if (!player.hasPermission("cityswag.design") && !player.hasPermission("cityswag.use")) {
+                    Text.send(player, "no-permission");
+                    return;
+                }
+                if (!CitySwag.getFactoryManager().canAccess(player, factory)) {
+                    Text.send(player, "factory-protected", "%brand%", factory.getBrandName());
+                    return;
+                }
+                if (session != null) {
+                    closeSession(session, true);
+                }
+                setRememberedLoom(player, event.getClickedBlock());
+                CitySwag.getMenuManager().openFactory(player, factory);
                 return;
             }
-            if (session != null) {
-                closeSession(session, true);
+
+            if (player.isSneaking()) {
+                event.setCancelled(true);
+                if (!player.hasPermission("cityswag.design") && !player.hasPermission("cityswag.use")) {
+                    Text.send(player, "no-permission");
+                    return;
+                }
+                if (session != null) {
+                    closeSession(session, true);
+                }
+                setRememberedLoom(player, event.getClickedBlock());
+                CitySwag.getMenuManager().openAtelier(player);
             }
-            setRememberedLoom(player, event.getClickedBlock());
-            CitySwag.getMenuManager().openAtelier(player);
         }
     }
 

@@ -6,6 +6,7 @@ import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.Preset;
 import com.cityswag.designs.PublishForm;
+import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.VaultHook;
@@ -196,9 +197,39 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
+        org.bukkit.block.Block loom = CitySwag.getPaintManager().getNearbyRememberedLoom(player);
+        if (canDesign && loom != null && CitySwag.getFactoryManager().detectUnregisteredLayout(loom) != null) {
+            gui.set(29, SwagGui.item(Material.PISTON, "<gold>Set Up Factory",
+                    "<gray>Turn this [Barrel] [Loom] [Barrel]",
+                    "<gray>into an automated clothing factory.",
+                    "",
+                    "<yellow>Click to set up"), e -> {
+                clickSound(player);
+                SwagDialogs.openFactorySetup(player, loom);
+            });
+        } else if (canDesign && !CitySwag.getFactoryManager().listAccessibleFactories(player).isEmpty()) {
+            int fCount = CitySwag.getFactoryManager().listAccessibleFactories(player).size();
+            gui.set(29, SwagGui.item(Material.LOOM, "<gold>Factories <gray>(" + fCount + ")",
+                    "<gray>Check your active clothing factories.",
+                    "",
+                    "<yellow>Click to view"), e -> {
+                clickSound(player);
+                openFactoryList(player);
+            });
+        }
+
         gui.set(31, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(player);
             player.closeInventory();
+        });
+
+        gui.set(33, SwagGui.item(Material.KNOWLEDGE_BOOK, "<yellow>Guide",
+                "<gray>How painting, brands, crafting,",
+                "<gray>pockets, and factories work.",
+                "",
+                "<yellow>Click to open"), e -> {
+            clickSound(player);
+            SwagDialogs.openGuide(player);
         });
 
         gui.open(player);
@@ -1355,6 +1386,238 @@ public class MenuManager extends Manager implements Listener {
                 openStaff(player, filter, safePage + 1);
             });
         }
+
+        gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.open(player);
+    }
+
+    // ---- 11. Automated Garment Factories ----
+
+    public void openFactoryList(Player player) {
+        List<FactoryLine> factories = CitySwag.getFactoryManager().listAccessibleFactories(player);
+        String title = Configuration.getGuis().getString("factory-list.title", "<dark_gray>Factories");
+        SwagGui gui = new SwagGui(4, Text.mini(title));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        if (factories.isEmpty()) {
+            gui.set(13, SwagGui.item(Material.LOOM, "<gray>No Factories Registered",
+                    "<gray>Place <white>[Barrel] [Loom] [Barrel]</white> in a",
+                    "<gray>row, then Sneak + Right-Click the Loom",
+                    "<gray>to set up a factory."), null);
+        }
+
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+        int maintLimit = CitySwag.getFactoryManager().getMaintenanceInterval();
+        for (int i = 0; i < factories.size() && i < slots.length; i++) {
+            FactoryLine line = factories.get(i);
+            boolean needsMaint = line.getItemsSinceMaintenance() >= maintLimit;
+            Material icon = needsMaint ? Material.ORANGE_DYE : (line.isRunning() ? Material.LIME_DYE : Material.GRAY_DYE);
+
+            gui.set(slots[i], SwagGui.item(
+                    icon,
+                    "<gold>" + Text.escape(line.getBrandName()) + " Factory",
+                    "<gray>Location: <white>" + line.getWorldName() + " (" + line.getLoomX() + ", " + line.getLoomY() + ", " + line.getLoomZ() + ")",
+                    "<gray>Status: <white>" + Text.escape(line.getLiveStatus()),
+                    "<gray>Quality: " + line.getTier().badge(line.getTier().qualityScore()),
+                    "<gray>Tune-Up: <white>" + Math.max(0, maintLimit - line.getItemsSinceMaintenance()) + "/" + maintLimit + " left",
+                    "<gray>Total Crafted: <white>" + line.getTotalCrafted(),
+                    "",
+                    "<yellow>Click to manage"
+            ), e -> {
+                clickSound(player);
+                openFactory(player, line);
+            });
+        }
+
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.open(player);
+    }
+
+    public void openFactory(Player player, FactoryLine line) {
+        FactoryManager fm = CitySwag.getFactoryManager();
+        TailorManager tm = CitySwag.getTailorManager();
+        QualityTier tier = line.getTier();
+        int maintLimit = fm.getMaintenanceInterval();
+        boolean needsMaint = line.getItemsSinceMaintenance() >= maintLimit;
+
+        String rawTitle = Configuration.getGuis().getString("factory.title", "<dark_gray>Factory: %brand%")
+                .replace("%brand%", Text.escape(line.getBrandName()));
+        SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        // Slot 10: Status & Start/Pause Toggle
+        Material statusMat = needsMaint ? Material.ORANGE_TERRACOTTA
+                : (line.isRunning() ? Material.LIME_TERRACOTTA : Material.RED_TERRACOTTA);
+        String statusHead = needsMaint ? "<gold>Needs Tune-Up"
+                : (line.isRunning() ? "<green>Running" : "<red>Paused");
+
+        gui.set(10, SwagGui.item(statusMat, statusHead,
+                "<gray>Owner: <gold>" + Text.escape(line.getBrandName()),
+                "<gray>Status: <white>" + Text.escape(line.getLiveStatus()),
+                "<gray>Speed: <white>" + fm.getCycleSeconds(tier) + "s per item",
+                "<gray>Total Crafted: <white>" + line.getTotalCrafted(),
+                "",
+                line.isRunning() ? "<yellow>Click to pause" : "<green>Click to start"), e -> {
+            clickSound(player);
+            line.setRunning(!line.isRunning());
+            line.setProgressSeconds(0);
+            line.setLiveStatus(line.isRunning() ? "Ready" : "Paused");
+            CitySwag.getDatabaseManager().saveFactory(line);
+            openFactory(player, line);
+        });
+
+        // Slot 12: Target Quality & Fabric Option
+        List<NexoHook.IngredientSpec> sampleFabrics = tier.fabricOptions(6);
+        int fabIdx = Math.floorMod(line.getFabricOptionIndex(), sampleFabrics.size());
+        NexoHook.IngredientSpec chosenFab = sampleFabrics.get(fabIdx);
+
+        List<String> tierLore = new ArrayList<>();
+        tierLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
+        tierLore.add("<gray>Cycle Time: <white>" + fm.getCycleSeconds(tier) + "s");
+        tierLore.add("<gray>Fabric: <white>" + Text.escape(chosenFab.displayName()));
+        if (!tier.extraIngredients().isEmpty()) {
+            String ex = String.join(", ", tier.extraIngredients().stream()
+                    .map(s -> s.amount() + "x " + s.displayName()).toList());
+            tierLore.add("<gray>Extra: <white>" + Text.escape(ex));
+        }
+        tierLore.add("");
+        tierLore.add("<yellow>Left-Click <gray>to change quality");
+        if (sampleFabrics.size() > 1) {
+            tierLore.add("<yellow>Right-Click <gray>to switch fabric");
+        }
+
+        gui.set(12, SwagGui.item(chosenFab.iconMaterial(),
+                tier.colorTag() + "Quality: " + tier.displayName(),
+                tierLore), event -> {
+            clickSound(player);
+            if (event.getClick() == ClickType.RIGHT && sampleFabrics.size() > 1) {
+                line.setFabricOptionIndex(line.getFabricOptionIndex() + 1);
+                line.setProgressSeconds(0);
+            } else {
+                line.cycleTier();
+            }
+            CitySwag.getDatabaseManager().saveFactory(line);
+            openFactory(player, line);
+        });
+
+        // Slot 14: Input / Output Barrel Direction
+        org.bukkit.block.Block inB = line.inputBlock();
+        org.bukkit.block.Block outB = line.outputBlock();
+        String inCoord = inB != null ? (inB.getX() + ", " + inB.getY() + ", " + inB.getZ()) : "?";
+        String outCoord = outB != null ? (outB.getX() + ", " + outB.getY() + ", " + outB.getZ()) : "?";
+
+        gui.set(14, SwagGui.item(Material.COMPARATOR, "<aqua>Barrel Direction",
+                "<gray>Input Barrel: <white>" + line.getInputFace().name() + " <dark_gray>(" + inCoord + ")",
+                "<gray>Output Barrel: <white>" + line.outputFace().name() + " <dark_gray>(" + outCoord + ")",
+                "",
+                "<gray>Put Patterns & materials in Input.",
+                "<gray>Crafted clothes go to Output.",
+                "",
+                "<yellow>Click to swap Input & Output"), e -> {
+            clickSound(player);
+            fm.swapDirection(line);
+            openFactory(player, line);
+        });
+
+        // Slot 16: 1-Click Maintenance (Minetorio Advanced Spare Parts + String)
+        org.bukkit.inventory.Inventory inInv = (inB != null && inB.getState() instanceof org.bukkit.block.Barrel barrel)
+                ? barrel.getInventory() : null;
+        List<NexoHook.IngredientSpec> maintReqs = fm.getMaintenanceIngredients();
+        int runsLeft = Math.max(0, maintLimit - line.getItemsSinceMaintenance());
+
+        List<String> maintLore = new ArrayList<>();
+        maintLore.add("<gray>Runs Remaining: " + (runsLeft > 0 ? "<green>" : "<red>")
+                + runsLeft + "/" + maintLimit);
+        maintLore.add("");
+        maintLore.add("<gray>Tune-Up Cost (inv or Input Barrel):");
+        for (NexoHook.IngredientSpec sp : maintReqs) {
+            int have = NexoHook.countInStorage(player, sp) + NexoHook.countInInventory(inInv, sp);
+            maintLore.add((have >= sp.amount() ? "<green>" : "<red>")
+                    + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
+        }
+        maintLore.add("");
+        maintLore.add(line.getItemsSinceMaintenance() == 0
+                ? "<green>Machine is at 100%"
+                : "<yellow>Click to tune up");
+
+        gui.set(16, SwagGui.item(needsMaint ? Material.ANVIL : Material.NETHERITE_SCRAP,
+                needsMaint ? "<gold>Tune Up Required" : "<aqua>Tune Up Machine",
+                maintLore), e -> {
+            if (fm.performMaintenance(player, line)) {
+                openFactory(player, line);
+            }
+        });
+
+        // Row 3 (Slots 28..33): Target Upgrades (0..2)
+        int maxInf = tm.getMaxInfusionsPerGarment();
+        List<Infusion> allInfusions = new ArrayList<>(tm.getInfusions().values());
+        int[] infSlots = {28, 29, 30, 31, 32, 33};
+        for (int i = 0; i < allInfusions.size() && i < infSlots.length; i++) {
+            Infusion inf = allInfusions.get(i);
+            boolean chosen = line.getInfusionIds().contains(inf.getId());
+            List<String> slotsNames = inf.getAllowedSlots().stream().map(Garment::title).toList();
+
+            List<String> infLore = new ArrayList<>();
+            infLore.add("<gray>" + Text.escape(inf.describeForTier(tier)));
+            infLore.add("<dark_gray>Fits: " + String.join(", ", slotsNames));
+            infLore.add("");
+            for (NexoHook.IngredientSpec sp : inf.getIngredients()) {
+                int have = NexoHook.countInInventory(inInv, sp);
+                infLore.add((have >= sp.amount() ? "<green>" : "<gray>")
+                        + have + "/" + sp.amount() + " in Input <white>" + Text.escape(sp.displayName()));
+            }
+            infLore.add("");
+            infLore.add(chosen
+                    ? "<green>Selected (" + line.getInfusionIds().size() + "/" + maxInf + ") - click to remove"
+                    : "<yellow>Click to include (max " + maxInf + ")");
+
+            gui.set(infSlots[i], SwagGui.withGlint(SwagGui.item(
+                    inf.getIcon(),
+                    (chosen ? "<aqua>" : "<white>") + Text.escape(inf.getName()),
+                    infLore
+            ), chosen), e -> {
+                clickSound(player);
+                line.toggleInfusion(inf.getId(), maxInf);
+                CitySwag.getDatabaseManager().saveFactory(line);
+                openFactory(player, line);
+            });
+        }
+
+        // Bottom Bar
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>Back to Studio Menu",
+                "<gray>Open painting, repairs, & lookbook."), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
+        gui.set(47, SwagGui.item(Material.COMPASS, "<aqua>All Factories"), e -> {
+            clickSound(player);
+            openFactoryList(player);
+        });
+
+        gui.set(49, SwagGui.item(Material.CLOCK, "<gold>Refresh Status",
+                "<gray>Status: <white>" + Text.escape(line.getLiveStatus())), e -> {
+            clickSound(player);
+            openFactory(player, line);
+        });
+
+        gui.set(51, SwagGui.item(Material.RED_STAINED_GLASS_PANE, "<red>Remove Factory",
+                "<gray>Unregister this factory Loom."), e -> {
+            clickSound(player);
+            SwagDialogs.openConfirmRemoveFactory(player, line);
+        });
 
         gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(player);
