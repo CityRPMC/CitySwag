@@ -177,6 +177,195 @@ public enum Preset {
     CLEAR_BOOTS(Garment.BOOTS, "Blank Boots", 0xFF95A5A6, "Empty boots canvas.") {
         @Override
         protected void draw(int[] px) {}
+    },
+
+    // ---- EYEWEAR (FACE 16x16) ----
+    AVIATOR_SHADES(Garment.FACE, "Aviator Shades", 0xFFD4AF37, "Gold-frame aviator sunglasses.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 1, 5, 14, 1, 0xFFD4AF37);
+            fill(px, 2, 6, 5, 4, 0xFF1A252F);
+            fill(px, 9, 6, 5, 4, 0xFF1A252F);
+            set(px, 3, 7, 0xFF5DADE2);
+            set(px, 10, 7, 0xFF5DADE2);
+            fill(px, 7, 6, 2, 1, 0xFFD4AF37);
+            set(px, 1, 6, 0xFFB7950B);
+            set(px, 14, 6, 0xFFB7950B);
+        }
+    },
+    DARK_SHADES(Garment.FACE, "Dark Shades", 0xFF1C1C1C, "Squared dark sunglasses.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 1, 6, 14, 1, 0xFF111111);
+            fill(px, 2, 7, 5, 3, 0xFF212121);
+            fill(px, 9, 7, 5, 3, 0xFF212121);
+            set(px, 3, 7, 0xFF7F8C8D);
+            set(px, 10, 7, 0xFF7F8C8D);
+        }
+    },
+    CLEAR_FACE(Garment.FACE, "Blank Eyewear", 0xFF95A5A6, "Empty 16x16 eyewear canvas.") {
+        @Override
+        protected void draw(int[] px) {}
+    },
+
+    // ---- NECK (16x16) ----
+    CUBAN_CHAIN(Garment.NECK, "Cuban Link Chain", 0xFFF4D03F, "Thick gold link chain.") {
+        @Override
+        protected void draw(int[] px) {
+            int[][] pts = {{4,2},{3,3},{3,5},{4,7},{5,9},{6,10},{7,11},{8,11},{9,10},{10,9},{11,7},{12,5},{12,3},{11,2}};
+            for (int i = 0; i < pts.length; i++) {
+                int c = (i % 2 == 0) ? 0xFFF4D03F : 0xFFD4AC0D;
+                fill(px, pts[i][0], pts[i][1], 2, 2, c);
+            }
+            set(px, 7, 11, 0xFFFEF9E7);
+            set(px, 8, 11, 0xFFFEF9E7);
+        }
+    },
+    DIAMOND_PENDANT(Garment.NECK, "Diamond Pendant", 0xFF5DADE2, "Chain with a central gem pendant.") {
+        @Override
+        protected void draw(int[] px) {
+            for (int i = 0; i < 6; i++) {
+                fill(px, 3 + (i / 2), 2 + i, 2, 1, 0xFFD5D8DC);
+                fill(px, 11 - (i / 2), 2 + i, 2, 1, 0xFFD5D8DC);
+            }
+            fill(px, 5, 8, 6, 6, 0xFFD4AF37);
+            fill(px, 6, 9, 4, 4, 0xFF5DADE2);
+            fill(px, 6, 9, 2, 2, 0xFFEBF5FB);
+        }
+    },
+    SILK_TIE(Garment.NECK, "Silk Tie", 0xFF922B21, "Classic formal tie.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 5, 1, 6, 2, 0xFF7B241C);
+            fill(px, 6, 3, 4, 2, 0xFF922B21);
+            fill(px, 6, 5, 4, 6, 0xFFC0392B);
+            fill(px, 5, 10, 6, 3, 0xFFC0392B);
+            fill(px, 6, 13, 4, 2, 0xFF922B21);
+        }
+    },
+    CLEAR_NECK(Garment.NECK, "Blank Neck", 0xFF95A5A6, "Empty 16x16 neck canvas.") {
+        @Override
+        protected void draw(int[] px) {}
+    },
+
+    // ---- BACK / BAGS (16x16) ----
+    STREET_BACKPACK(Garment.BACK, "Backpack", 0xFF5D4037, "Classic strapped backpack.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 6, 1, 4, 1, 0xFF3E2723);
+            fill(px, 3, 2, 10, 12, 0xFF5D4037);
+            fill(px, 4, 3, 8, 4, 0xFF6D4C41);
+            fill(px, 4, 8, 8, 5, 0xFF4E342E);
+            fill(px, 5, 8, 6, 1, 0xFFD4AC0D);
+            fill(px, 2, 4, 1, 8, 0xFF3E2723);
+            fill(px, 13, 4, 1, 8, 0xFF3E2723);
+        }
+    },
+    DUFFEL_BAG(Garment.BACK, "Duffel Bag", 0xFF2C3E50, "Cylindrical crossbody duffel.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 2, 5, 12, 7, 0xFF2C3E50);
+            fill(px, 3, 4, 10, 1, 0xFF34495E);
+            fill(px, 5, 2, 1, 3, 0xFF1B2631);
+            fill(px, 10, 2, 1, 3, 0xFF1B2631);
+            fill(px, 5, 2, 6, 1, 0xFF1B2631);
+            fill(px, 4, 6, 8, 1, 0xFFBDC3C7);
+        }
+    },
+    BRIEFCASE(Garment.BACK, "Briefcase", 0xFF3E2723, "Structured executive briefcase.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 6, 2, 4, 2, 0xFF212121);
+            set(px, 7, 3, 0);
+            set(px, 8, 3, 0);
+            fill(px, 2, 4, 12, 9, 0xFF3E2723);
+            fill(px, 2, 7, 12, 1, 0xFF271815);
+            set(px, 5, 7, 0xFFF4D03F);
+            set(px, 10, 7, 0xFFF4D03F);
+        }
+    },
+    CLEAR_BACK(Garment.BACK, "Blank Bag", 0xFF95A5A6, "Empty 16x16 bag canvas.") {
+        @Override
+        protected void draw(int[] px) {}
+    },
+
+    // ---- WRIST (16x16) ----
+    GOLD_WATCH(Garment.WRIST, "Luxury Watch", 0xFFD4AF37, "Gold wristwatch with dial.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 6, 2, 4, 12, 0xFFB7950B);
+            fill(px, 5, 5, 6, 6, 0xFFF4D03F);
+            fill(px, 6, 6, 4, 4, 0xFF1B2631);
+            set(px, 7, 7, 0xFFECF0F1);
+            set(px, 8, 7, 0xFFECF0F1);
+            set(px, 7, 8, 0xFFF4D03F);
+        }
+    },
+    DIAMOND_BRACELET(Garment.WRIST, "Tennis Bracelet", 0xFF85C1E9, "Gem-set wrist bracelet.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 2, 6, 12, 4, 0xFFBDC3C7);
+            for (int x = 3; x <= 12; x++) {
+                int c = (x % 2 == 0) ? 0xFFEBF5FB : 0xFF5DADE2;
+                fill(px, x, 7, 1, 2, c);
+            }
+        }
+    },
+    CLEAR_WRIST(Garment.WRIST, "Blank Wrist", 0xFF95A5A6, "Empty 16x16 wrist canvas.") {
+        @Override
+        protected void draw(int[] px) {}
+    },
+
+    // ---- FINGER / RINGS (16x16) ----
+    DIAMOND_RING(Garment.FINGER, "Diamond Ring", 0xFF5DADE2, "Gold band topped with a cut gem.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 6, 2, 4, 2, 0xFFAED6F1);
+            fill(px, 5, 3, 6, 1, 0xFF5DADE2);
+            set(px, 7, 2, 0xFFFFFFFF);
+            fill(px, 6, 4, 4, 1, 0xFFD4AF37);
+            fill(px, 4, 6, 8, 7, 0xFFF4D03F);
+            fill(px, 6, 7, 4, 5, 0);
+            fill(px, 5, 5, 6, 1, 0xFFD4AF37);
+            fill(px, 5, 13, 6, 1, 0xFFB7950B);
+        }
+    },
+    WEDDING_BAND(Garment.FINGER, "Gold Band", 0xFFF4D03F, "Polished solid gold band.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 3, 5, 10, 7, 0xFFF4D03F);
+            fill(px, 4, 4, 8, 1, 0xFFF9E79F);
+            fill(px, 4, 12, 8, 1, 0xFFB7950B);
+            fill(px, 6, 7, 4, 3, 0);
+        }
+    },
+    CLEAR_FINGER(Garment.FINGER, "Blank Ring", 0xFF95A5A6, "Empty 16x16 ring canvas.") {
+        @Override
+        protected void draw(int[] px) {}
+    },
+
+    // ---- PINS / BADGES (16x16) ----
+    CAMPAIGN_PIN(Garment.PIN, "Campaign Pin", 0xFFC0392B, "Round red-white-blue lapel button.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 4, 3, 8, 3, 0xFFC0392B);
+            fill(px, 3, 6, 10, 4, 0xFFFDFEFE);
+            fill(px, 4, 10, 8, 3, 0xFF1F618D);
+            fill(px, 6, 7, 4, 2, 0xFFF4D03F);
+        }
+    },
+    GOLD_BADGE(Garment.PIN, "Shield Badge", 0xFFF4D03F, "Crested metallic shield pin.") {
+        @Override
+        protected void draw(int[] px) {
+            fill(px, 4, 3, 8, 7, 0xFFF4D03F);
+            fill(px, 5, 10, 6, 2, 0xFFD4AC0D);
+            fill(px, 7, 12, 2, 2, 0xFFB7950B);
+            fill(px, 6, 5, 4, 4, 0xFFFEF9E7);
+        }
+    },
+    CLEAR_PIN(Garment.PIN, "Blank Pin", 0xFF95A5A6, "Empty 16x16 pin canvas.") {
+        @Override
+        protected void draw(int[] px) {}
     };
 
     private final Garment garment;
@@ -214,6 +403,12 @@ public enum Preset {
             case SHIRT -> TSHIRT;
             case PANTS -> JEANS;
             case BOOTS -> SNEAKERS;
+            case FACE -> AVIATOR_SHADES;
+            case NECK -> CUBAN_CHAIN;
+            case BACK -> STREET_BACKPACK;
+            case WRIST -> GOLD_WATCH;
+            case FINGER -> DIAMOND_RING;
+            case PIN -> CAMPAIGN_PIN;
         };
     }
 

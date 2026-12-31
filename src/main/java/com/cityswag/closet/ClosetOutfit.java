@@ -110,6 +110,14 @@ public final class ClosetOutfit {
                 lines.add("<dark_gray>" + labels[i] + ": Empty");
             }
         }
+        String[] accLabels = {"Eyewear", "Neck", "Bag", "Wrist", "Ring", "Pin"};
+        for (int i = 4; i < TOTAL_SLOTS; i++) {
+            ItemStack piece = items[i];
+            if (GarmentItem.isGarment(piece)) {
+                lines.add("<gray>" + accLabels[i - 4] + ": <light_purple>" + GarmentItem.getDesignName(piece)
+                        + " <dark_gray>(" + GarmentItem.getBrandName(piece) + ")");
+            }
+        }
         return lines;
     }
 

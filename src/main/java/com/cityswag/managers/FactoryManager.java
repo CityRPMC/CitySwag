@@ -176,6 +176,14 @@ public class FactoryManager extends Manager implements Listener {
         return Math.max(2, Configuration.getFactories().getInt("cycle-seconds." + tier.name(), def));
     }
 
+    public int getCycleSeconds(QualityTier tier, UUID ownerUuid) {
+        int base = getCycleSeconds(tier);
+        if (ownerUuid == null || CitySwag.getTailorManager() == null) return base;
+        double watchBonus = CitySwag.getTailorManager().getActiveFit(ownerUuid).watchPrecisionBonus();
+        if (watchBonus <= 0.0) return base;
+        return Math.max(2, (int) Math.round(base * (1.0 - watchBonus)));
+    }
+
     /** Registers a new 3-block horizontal factory, consuming configured setup parts (2x Advanced Spare Parts). */
     public FactoryLine registerFactory(Player player, Block loom, long corpId) {
         BlockFace inputFace = detectUnregisteredLayout(loom);
@@ -395,8 +403,8 @@ public class FactoryManager extends Manager implements Listener {
             return;
         }
 
-        // 4. Advance production timer
-        int cycleSec = getCycleSeconds(line.getTier());
+        // 4. Advance production timer (scaled by owner's Quartz Movement watch bonus when online)
+        int cycleSec = getCycleSeconds(line.getTier(), line.getOwnerUuid());
         int nextSec = line.getProgressSeconds() + 1;
         if (nextSec < cycleSec) {
             line.setProgressSeconds(nextSec);

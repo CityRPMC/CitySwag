@@ -124,9 +124,9 @@ public final class Infusion {
             Set<Garment> allowed = EnumSet.noneOf(Garment.class);
             for (String s : sec.getStringList("allowed-slots")) {
                 Garment g = Garment.fromId(s);
-                if (g != null) allowed.add(g);
+                if (g != null && g.isClothing()) allowed.add(g);
             }
-            if (allowed.isEmpty()) allowed.addAll(Arrays.asList(Garment.values()));
+            if (allowed.isEmpty()) allowed.addAll(Garment.clothingValues());
 
             List<NexoHook.IngredientSpec> ingredients = NexoHook.parseList(sec.getStringList("ingredients"));
 

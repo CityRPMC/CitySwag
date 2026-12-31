@@ -4,7 +4,7 @@ version: ${project.version}
 author: CityRPMC
 api-version: '26.2'
 description: Design, tailor, and manufacture custom clothing on CityRP.
-softdepend: [Nexo, Vault, CityCorp, Minetorio, Bolt, WorldGuard]
+softdepend: [Nexo, Vault, CityCorp, Minetorio, Bolt, WorldGuard, MarriageMaster]
 commands:
   swag:
     description: CitySwag clothing studio, tailoring, pockets, factories, and catalog commands.

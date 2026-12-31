@@ -17,7 +17,8 @@ import java.util.function.Predicate;
 public final class EffectBridge {
 
     /**
-     * Snapshot of a player's active worn CitySwag upgrades (already scaled by Condition and 4-piece Collection bonus).
+     * Snapshot of a player's active worn CitySwag upgrades & gemstone perks
+     * (already scaled by Condition and 4-piece / 5-piece Brand Set bonus).
      */
     public record ActiveFit(
             double projectileBonus,
@@ -27,10 +28,28 @@ public final class EffectBridge {
             double fallInjuryReduction,
             double bleedInjuryReduction,
             double maskFilterReduction,
-            boolean hasChestGarment
+            boolean hasChestGarment,
+            double steadyHandsBonus,
+            double watchPrecisionBonus,
+            double glareShieldReduction
     ) {
+        public ActiveFit(
+                double projectileBonus,
+                double impactBonus,
+                double headshotReduction,
+                boolean smokeBlindImmune,
+                double fallInjuryReduction,
+                double bleedInjuryReduction,
+                double maskFilterReduction,
+                boolean hasChestGarment
+        ) {
+            this(projectileBonus, impactBonus, headshotReduction, smokeBlindImmune,
+                    fallInjuryReduction, bleedInjuryReduction, maskFilterReduction, hasChestGarment,
+                    0.0, 0.0, 0.0);
+        }
+
         public static final ActiveFit EMPTY = new ActiveFit(
-                0.0, 0.0, 0.0, false, 0.0, 0.0, 0.0, false
+                0.0, 0.0, 0.0, false, 0.0, 0.0, 0.0, false, 0.0, 0.0, 0.0
         );
     }
 
@@ -48,7 +67,7 @@ public final class EffectBridge {
         return tailorManager.getActiveFit(playerId);
     }
 
-    /** True if {@code stack} is a physical CitySwag garment. */
+    /** True if {@code stack} is a physical CitySwag garment, jewelry piece, or wearable bag. */
     public boolean isGarment(ItemStack stack) {
         return GarmentItem.isGarment(stack);
     }
@@ -64,7 +83,7 @@ public final class EffectBridge {
         return GarmentItem.ensureGarmentUuid(stack);
     }
 
-    /** True if {@code stack} is a CitySwag garment whose Cargo Pockets currently hold at least one item. */
+    /** True if {@code stack} is a CitySwag garment or wearable bag whose pockets hold at least one item. */
     public boolean hasNonEmptyPockets(ItemStack stack) {
         return tailorManager != null && tailorManager.hasNonEmptyPockets(stack);
     }
@@ -77,8 +96,8 @@ public final class EffectBridge {
     }
 
     /**
-     * Removes and returns all items matching {@code filter} from {@code player}'s worn Shirt & Pants Cargo Pockets,
-     * persisting the updated pocket contents and refreshing worn garment lore.
+     * Removes and returns all items matching {@code filter} from {@code player}'s worn Shirt, Pants & Wearable Bag,
+     * persisting the updated pocket contents and refreshing worn lore.
      */
     public List<ItemStack> extractMatchingFromWornPockets(Player player, Predicate<ItemStack> filter) {
         if (tailorManager == null || player == null || filter == null) {
@@ -88,7 +107,7 @@ public final class EffectBridge {
     }
 
     /**
-     * Attempts to place {@code items} back into {@code player}'s worn Shirt & Pants Cargo Pockets
+     * Attempts to place {@code items} back into {@code player}'s worn Shirt, Pants & Wearable Bag
      * (used when returning unfound contraband after a police frisk) and returns any leftover items that did not fit.
      */
     public List<ItemStack> returnItemsToWornPockets(Player player, List<ItemStack> items) {
@@ -96,6 +115,15 @@ public final class EffectBridge {
             return items == null ? List.of() : List.copyOf(items);
         }
         return tailorManager.returnItemsToWornPockets(player, items);
+    }
+
+    /**
+     * Optional CityPolice pickpocket hook: snatches one random equipped pickpocketable Jewelry piece
+     * (NECK, FACE, WRIST, or PIN — never Matched Wedding Rings or non-empty Bags) from {@code victim}, or null if none.
+     */
+    public ItemStack snatchRandomEquippedJewelry(Player victim) {
+        if (tailorManager == null || victim == null) return null;
+        return tailorManager.snatchRandomEquippedJewelry(victim);
     }
 
     /** Recalculates worn CitySwag attributes and cached {@link ActiveFit} for {@code player}. */

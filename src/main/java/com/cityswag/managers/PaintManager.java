@@ -261,7 +261,13 @@ public class PaintManager extends Manager implements Listener {
         Set<String> seenDesignIds = new HashSet<>();
         NamespacedKey idKey = new NamespacedKey(plugin, "design_id");
 
-        ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
+        ItemStack worn = null;
+        if (slot.isClothing() && slot.equipmentSlot != null) {
+            worn = player.getInventory().getItem(slot.equipmentSlot);
+        } else if (slot.isAccessory()) {
+            var acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+            if (acc != null) worn = acc.get(slot);
+        }
         if (worn != null && worn.hasItemMeta()) {
             String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
             if (designId != null) {
@@ -301,7 +307,13 @@ public class PaintManager extends Manager implements Listener {
         for (Garment slot : Garment.values()) {
             if (slot == activeDraft.getGarment()) continue;
 
-            ItemStack worn = player.getInventory().getItem(slot.equipmentSlot);
+            ItemStack worn = null;
+        if (slot.isClothing() && slot.equipmentSlot != null) {
+            worn = player.getInventory().getItem(slot.equipmentSlot);
+        } else if (slot.isAccessory()) {
+            var acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+            if (acc != null) worn = acc.get(slot);
+        }
             if (worn != null && worn.hasItemMeta()) {
                 String designId = worn.getItemMeta().getPersistentDataContainer().get(idKey, PersistentDataType.STRING);
                 if (designId != null) {

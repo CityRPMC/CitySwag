@@ -264,23 +264,38 @@ public class PaintSession {
         }
 
         EntityEquipment eq = testFitStand.getEquipment();
+        Map<Garment, ItemStack> previewAccessories = new EnumMap<>(Garment.class);
+        boolean hasChest = false;
         if (eq != null) {
             eq.clear();
             for (Map.Entry<Garment, String> e : handle.assetIds().entrySet()) {
                 Garment slot = e.getKey();
                 ItemStack piece = new ItemStack(slot.leatherMaterial);
-                LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
-                int rgb = (slot == draft.getGarment())
-                        ? draft.getPainting().dominantRgb()
-                        : outfitColorBySlot.getOrDefault(slot, Painting.DEFAULT_LEATHER_RGB);
-                meta.setColor(Color.fromRGB(rgb));
+                var meta = piece.getItemMeta();
+                if (meta instanceof LeatherArmorMeta lm) {
+                    int rgb = (slot == draft.getGarment())
+                            ? draft.getPainting().dominantRgb()
+                            : outfitColorBySlot.getOrDefault(slot, Painting.DEFAULT_LEATHER_RGB);
+                    lm.setColor(Color.fromRGB(rgb));
+                }
                 meta.setUnbreakable(true);
                 meta.addItemFlags(ItemFlag.HIDE_DYE, ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
                 piece.setItemMeta(meta);
-                piece.setData(DataComponentTypes.EQUIPPABLE, Equippable.equippable(slot.equipmentSlot)
-                        .assetId(Key.key(ResourcePack.NAMESPACE, e.getValue()))
-                        .build());
-                eq.setItem(slot.equipmentSlot, piece);
+                if (slot.isClothing()) {
+                    piece.setData(DataComponentTypes.EQUIPPABLE, Equippable.equippable(slot.equipmentSlot)
+                            .assetId(Key.key(ResourcePack.NAMESPACE, e.getValue()))
+                            .build());
+                    eq.setItem(slot.equipmentSlot, piece);
+                    if (slot == Garment.SHIRT) hasChest = true;
+                } else {
+                    piece.setData(DataComponentTypes.ITEM_MODEL, Key.key(ResourcePack.NAMESPACE, e.getValue()));
+                    if (slot == draft.getGarment() || eq.getItemInMainHand().getType().isAir()) {
+                        eq.setItemInMainHand(piece.clone());
+                    }
+                    if (slot.supports3dRider) {
+                        previewAccessories.put(slot, piece);
+                    }
+                }
             }
             if (!handle.assetIds().containsKey(Garment.HAT)) {
                 ItemStack head = new ItemStack(Material.PLAYER_HEAD);
@@ -289,6 +304,9 @@ public class PaintSession {
                 head.setItemMeta(sm);
                 eq.setHelmet(head);
             }
+        }
+        if (CitySwag.getRiderRenderer() != null) {
+            CitySwag.getRiderRenderer().showTestFitRiders(player, testFitStand, previewAccessories, hasChest);
         }
 
         player.addResourcePack(handle.packUuid(), handle.url(), handle.sha1(),
@@ -311,6 +329,9 @@ public class PaintSession {
         brush.release();
         frames.forEach(Entity::remove);
         if (testFitStand != null && testFitStand.isValid()) {
+            if (CitySwag.getRiderRenderer() != null) {
+                CitySwag.getRiderRenderer().clearTestFitRiders(player, testFitStand);
+            }
             testFitStand.remove();
         }
         testFitStand = null;

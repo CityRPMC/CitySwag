@@ -40,9 +40,10 @@ class TailoringAndDyeRecipeTest {
         for (Preset preset : Preset.values()) {
             Painting p = new Painting(preset);
             int budget = switch (preset.garment()) {
-                case HAT, BOOTS -> 4;
+                case HAT, BOOTS, BACK -> 4;
                 case PANTS -> 6;
                 case SHIRT -> 8;
+                default -> 3;
             };
             LinkedHashMap<Material, Integer> recipe = DyePalette.computeRecipe(
                     preset.garment(), p.rawPixels(), budget, 0.05);

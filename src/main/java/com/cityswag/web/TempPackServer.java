@@ -61,7 +61,11 @@ public class TempPackServer extends Manager {
             Map<Garment, String> assetIds
     ) {}
 
-    public record AssetSpec(String layer, int[] pixels64x32) {}
+    public record AssetSpec(String layer, int[] pixels64x32, boolean itemSprite16) {
+        public AssetSpec(String layer, int[] pixels64x32) {
+            this(layer, pixels64x32, layer == null);
+        }
+    }
 
     public TempPackServer(CitySwag plugin) {
         super(plugin);
@@ -228,12 +232,35 @@ public class TempPackServer extends Manager {
                 String assetId = e.getKey();
                 AssetSpec spec = e.getValue();
 
+                String ns = ResourcePack.NAMESPACE;
+                if (spec.itemSprite16() || spec.layer() == null) {
+                    BufferedImage img16 = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                    for (int y = 0; y < 16; y++) {
+                        for (int x = 0; x < 16; x++) {
+                            img16.setRGB(x, y, spec.pixels64x32()[y * 64 + x]);
+                        }
+                    }
+                    ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
+                    ImageIO.write(img16, "PNG", pngOut);
+                    putEntry(zos, "assets/" + ns + "/textures/item/" + assetId + ".png", pngOut.toByteArray());
+
+                    String modelJson = "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\""
+                            + ns + ":item/" + assetId + "\"}}";
+                    putEntry(zos, "assets/" + ns + "/models/item/" + assetId + ".json",
+                            modelJson.getBytes(StandardCharsets.UTF_8));
+
+                    String itemDefJson = "{\"model\":{\"type\":\"minecraft:model\",\"model\":\""
+                            + ns + ":item/" + assetId + "\"}}";
+                    putEntry(zos, "assets/" + ns + "/items/" + assetId + ".json",
+                            itemDefJson.getBytes(StandardCharsets.UTF_8));
+                    continue;
+                }
+
                 BufferedImage img = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
                 img.setRGB(0, 0, 64, 32, spec.pixels64x32(), 0, 64);
                 ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
                 ImageIO.write(img, "PNG", pngOut);
 
-                String ns = ResourcePack.NAMESPACE;
                 putEntry(zos, "assets/" + ns + "/textures/entity/equipment/" + spec.layer() + "/" + assetId + ".png",
                         pngOut.toByteArray());
 

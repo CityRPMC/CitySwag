@@ -102,7 +102,8 @@ class ResourcePackAndTempZipTest {
             if (preset.name().startsWith("CLEAR_")) {
                 assertEquals(0.0, p.uvCoverage(), 1e-6);
             } else {
-                assertTrue(p.uvCoverage() >= 0.25, preset + " UV coverage unexpectedly low: " + p.uvCoverage());
+                double expectedMin = preset.garment().isClothing() ? 0.25 : 0.15;
+                assertTrue(p.uvCoverage() >= expectedMin, preset + " UV coverage unexpectedly low: " + p.uvCoverage());
             }
         }
 

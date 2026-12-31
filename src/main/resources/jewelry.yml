@@ -1,0 +1,131 @@
+# Custom Jewelry, Wearable Bags, Gemstone Settings, Wedding Rings, and Crowd-Proof 3D Riders.
+# Supports both vanilla materials ("GOLD_INGOT:3") and Nexo items ("nexo:blue_cyber_ingot:2").
+
+rider-renderer:
+  enabled: true
+  max-visible-per-player: 3
+  normal-view-radius: 20.0
+  crowd-threshold-players: 25
+  crowd-view-radius: 11.0
+  rotation-interval-ticks: 4
+  min-yaw-delta-degrees: 6.0
+  max-packets-per-tick: 160
+  show-riders-to-self: false
+
+brand-set-bonus:
+  # Matching Brand + Collection jewelry counts toward the 4-piece +10% outfit bonus
+  jewelry-acts-as-wildcard: true
+  # Wearing 4 matching clothes + at least 1 matching jewelry upgrades +10% -> +15%
+  five-piece-multiplier: 1.15
+
+bags:
+  fabric-count: 5
+  thread-count: 3
+  dye-count: 4
+  slots-by-tier:
+    STANDARD: 6
+    REFINED: 9
+    PRIME: 18
+  clasp-by-tier:
+    STANDARD:
+      - "IRON_NUGGET:2"
+    REFINED:
+      - "GOLD_NUGGET:4"
+    PRIME:
+      - "GOLD_INGOT:2"
+
+metal-tiers:
+  STANDARD:
+    label: "Silver Alloy"
+    ingredients:
+      - "IRON_INGOT:2"
+      - "COPPER_INGOT:2"
+    fee: 0.0
+  REFINED:
+    label: "14K Gold"
+    ingredients:
+      - "GOLD_INGOT:3"
+      - "QUARTZ:2"
+    fee: 0.0
+  PRIME:
+    label: "24K Gold"
+    ingredients:
+      - "GOLD_BLOCK:1"
+      - "HONEYCOMB:1"
+    fee: 0.0
+
+wedding-rings:
+  enabled: true
+  require-marriage-master-when-installed: true
+  partner-radius: 20.0
+  extra-ingredients:
+    - "DIAMOND:2"
+    - "GOLD_INGOT:2"
+
+gemstones:
+  emerald_luck:
+    name: "Emerald Setting"
+    icon: "EMERALD"
+    type: "LUCK"
+    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
+    ingredients:
+      - "EMERALD:2"
+    value-by-tier:
+      STANDARD: 0.5
+      REFINED: 1.0
+      PRIME: 1.5
+    description: "+%value% Luck"
+
+  diamond_care:
+    name: "Diamond Setting"
+    icon: "DIAMOND"
+    type: "OUTFIT_CARE"
+    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
+    ingredients:
+      - "DIAMOND:2"
+    value-by-tier:
+      STANDARD: 0.15
+      REFINED: 0.25
+      PRIME: 0.40
+    description: "-%pct%% Clothing Condition Wear"
+
+  amethyst_focus:
+    name: "Amethyst Setting"
+    icon: "AMETHYST_SHARD"
+    type: "STEADY_HANDS"
+    allowed-slots: ["FACE", "NECK", "WRIST", "FINGER", "PIN"]
+    ingredients:
+      - "AMETHYST_SHARD:4"
+    value-by-tier:
+      STANDARD: 0.08
+      REFINED: 0.14
+      PRIME: 0.20
+    description: "+%pct%% Steadier Timing Checks"
+
+  precision_movement:
+    name: "Quartz Movement"
+    icon: "QUARTZ"
+    type: "WATCH_PRECISION"
+    allowed-slots: ["WRIST"]
+    ingredients:
+      - "QUARTZ:4"
+      - "REDSTONE:2"
+    value-by-tier:
+      STANDARD: 0.04
+      REFINED: 0.07
+      PRIME: 0.10
+    description: "+%pct%% Faster Bench Speed & Time Check"
+
+  tinted_lenses:
+    name: "Tinted Lenses"
+    icon: "TINTED_GLASS"
+    type: "GLARE_SHIELD"
+    allowed-slots: ["FACE"]
+    ingredients:
+      - "TINTED_GLASS:2"
+      - "AMETHYST_SHARD:2"
+    value-by-tier:
+      STANDARD: 0.20
+      REFINED: 0.30
+      PRIME: 0.40
+    description: "-%pct%% Flash & Darkness Blindness"

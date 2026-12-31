@@ -2,6 +2,8 @@ package com.cityswag.managers;
 
 import com.cityswag.CitySwag;
 import com.cityswag.closet.ClosetOutfit;
+import com.cityswag.designs.Garment;
+import com.cityswag.jewelry.AccessoryLoadout;
 import com.cityswag.tailoring.GarmentItem;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
@@ -27,13 +29,14 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Event-driven Wardrobe Closet manager (0 background tick tasks).
  * Citizens can view their 5 saved outfits anywhere, and store/swap/withdraw empty-pocketed
- * CitySwag outfits when standing near a Loom outside PvP combat and police cuffs.
+ * CitySwag clothes, jewelry, and bags when standing near a Loom outside PvP combat and police cuffs.
  */
 public class ClosetManager extends Manager implements Listener {
 
     private static final EquipmentSlot[] ARMOR_ORDER = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
+    private static final List<Garment> ACCESSORY_ORDER = AccessoryLoadout.SLOTS; // indices 4..9
 
     private final Map<UUID, Long> lastPvpCombatMs = new ConcurrentHashMap<>();
 
@@ -91,7 +94,7 @@ public class ClosetManager extends Manager implements Listener {
         return true;
     }
 
-    /** Stores currently worn empty-pocketed CitySwag clothes into an empty Closet slot. */
+    /** Stores currently worn empty-pocketed CitySwag clothes, jewelry & bag into an empty Closet slot. */
     public boolean storeCurrentOutfit(Player player, int slotIdx) {
         if (!checkCanSwap(player)) return false;
         TailorManager tm = CitySwag.getTailorManager();
@@ -111,10 +114,18 @@ public class ClosetManager extends Manager implements Listener {
                 return false;
             }
         }
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        ItemStack wornBag = acc.get(Garment.BACK);
+        if (tm.hasNonEmptyPockets(wornBag)) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "bag-unequip-blocked");
+            return false;
+        }
 
         String name = existing != null ? existing.getName() : ClosetOutfit.defaultName(slotIdx);
         ClosetOutfit stored = new ClosetOutfit(player.getUniqueId(), slotIdx, name, null, System.currentTimeMillis());
         int moved = 0;
+
         for (int i = 0; i < ARMOR_ORDER.length; i++) {
             ItemStack worn = inv.getItem(ARMOR_ORDER[i]);
             if (GarmentItem.isGarment(worn)) {
@@ -124,12 +135,31 @@ public class ClosetManager extends Manager implements Listener {
             }
         }
 
+        boolean accChanged = false;
+        for (int j = 0; j < ACCESSORY_ORDER.size(); j++) {
+            Garment slot = ACCESSORY_ORDER.get(j);
+            ItemStack equipped = acc.get(slot);
+            if (!GarmentItem.isGarment(equipped)) continue;
+            // Keep Matched Wedding Rings on the wearer's finger unless manually taken off in /swag jewelry
+            if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)) continue;
+            stored.setItem(4 + j, equipped.clone());
+            acc.set(slot, null);
+            accChanged = true;
+            moved++;
+        }
+
         if (moved == 0) {
             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
             Text.send(player, "closet-nothing-worn");
             return false;
         }
 
+        if (accChanged) {
+            CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+            if (CitySwag.getRiderRenderer() != null) {
+                CitySwag.getRiderRenderer().refreshOwner(player);
+            }
+        }
         CitySwag.getDatabaseManager().saveClosetOutfit(stored);
         tm.recalculatePlayerAttributes(player);
         player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.85f, 1.1f);
@@ -137,7 +167,7 @@ public class ClosetManager extends Manager implements Listener {
         return true;
     }
 
-    /** Atomically swaps the player's worn CitySwag clothes with Closet slot {@code slotIdx}. */
+    /** Atomically swaps the player's worn CitySwag clothes & accessories with Closet slot {@code slotIdx}. */
     public boolean swapOutfit(Player player, int slotIdx) {
         if (!checkCanSwap(player)) return false;
         TailorManager tm = CitySwag.getTailorManager();
@@ -161,6 +191,13 @@ public class ClosetManager extends Manager implements Listener {
             if (incoming != null && worn != null && !worn.getType().isAir() && !GarmentItem.isGarment(worn)) {
                 displacedNonSwag++;
             }
+        }
+
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        if (tm.hasNonEmptyPockets(acc.get(Garment.BACK))) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "bag-unequip-blocked");
+            return false;
         }
 
         if (displacedNonSwag > countEmptyStorageSlots(inv)) {
@@ -195,8 +232,42 @@ public class ClosetManager extends Manager implements Listener {
             }
         }
 
+        boolean accChanged = false;
+        for (int j = 0; j < ACCESSORY_ORDER.size(); j++) {
+            Garment slot = ACCESSORY_ORDER.get(j);
+            int closetCol = 4 + j;
+            ItemStack wornAcc = acc.get(slot);
+            ItemStack incomingAcc = target.getItem(closetCol);
+
+            // Preserve equipped Matched Wedding Ring if the saved Closet outfit has no ring in FINGER
+            if (slot == Garment.FINGER && GarmentItem.isWeddingRing(wornAcc) && incomingAcc == null) {
+                continue;
+            }
+
+            if (GarmentItem.isGarment(wornAcc)) {
+                nextClosetItems[closetCol] = wornAcc.clone();
+                acc.set(slot, null);
+                accChanged = true;
+            }
+            if (incomingAcc != null) {
+                acc.set(slot, incomingAcc.clone());
+                accChanged = true;
+                var d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(incomingAcc));
+                if (d != null && !d.isSyncedToNexo()) {
+                    needsUnsyncedPack = true;
+                }
+            }
+        }
+
         for (ItemStack extra : displacedVanilla) {
             inv.addItem(extra);
+        }
+
+        if (accChanged) {
+            CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+            if (CitySwag.getRiderRenderer() != null) {
+                CitySwag.getRiderRenderer().refreshOwner(player);
+            }
         }
 
         ClosetOutfit updated = new ClosetOutfit(

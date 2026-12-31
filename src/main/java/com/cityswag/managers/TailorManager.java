@@ -5,8 +5,11 @@ import com.cityswag.api.EffectBridge;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Garment;
 import com.cityswag.hooks.CityCorpHook;
+import com.cityswag.hooks.MarriageMasterHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.VaultHook;
+import com.cityswag.jewelry.AccessoryLoadout;
+import com.cityswag.jewelry.Gemstone;
 import com.cityswag.menus.PocketsGui;
 import com.cityswag.tailoring.DyePalette;
 import com.cityswag.tailoring.GarmentItem;
@@ -16,12 +19,15 @@ import com.cityswag.tailoring.TailorSession;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Equippable;
 import lombok.Getter;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.Tag;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
@@ -29,12 +35,11 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import io.papermc.paper.datacomponent.DataComponentTypes;
-import io.papermc.paper.datacomponent.item.Equippable;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockDispenseArmorEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -45,18 +50,42 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 
 /**
- * Phase 3 manager handling 1-click supply-chain tailoring, Master Patterns, CityCorp role permission sync,
- * textile infusions & Loom retrofitting, 4-piece Collection Synergy, garment-UUID Cargo Pockets,
- * non-destructive Condition drain, Steam Repair, and Anti-Tamper protections.
+ * Core crafting, equipment, pockets, bags, jewelry, gemstone perks, wedding ring aura,
+ * 4-piece / 5-piece Brand Set Wildcard bonus, Condition wear, Steam Repair, and Anti-Tamper manager.
  */
 public class TailorManager extends Manager implements Listener {
+
+    public record SetBonusSnapshot(
+            double multiplier,
+            int clothingMatches,
+            int accessoryMatches,
+            String brand,
+            String collection
+    ) {
+        public static final SetBonusSnapshot NONE = new SetBonusSnapshot(1.0, 0, 0, null, null);
+
+        public boolean active() {
+            return multiplier > 1.0001;
+        }
+
+        public int bonusPercent() {
+            return (int) Math.round((multiplier - 1.0) * 100.0);
+        }
+    }
+
+    private static final List<Garment> PICKPOCKETABLE_JEWELRY_SLOTS = List.of(
+            Garment.NECK, Garment.FACE, Garment.WRIST, Garment.PIN
+    );
 
     private static final Set<EntityDamageEvent.DamageCause> WEAR_DAMAGE_CAUSES = EnumSet.of(
             EntityDamageEvent.DamageCause.ENTITY_ATTACK,
@@ -86,12 +115,17 @@ public class TailorManager extends Manager implements Listener {
 
     @Getter
     private Map<String, Infusion> infusions = new LinkedHashMap<>();
+    @Getter
+    private Map<String, Gemstone> gemstones = new LinkedHashMap<>();
     private final Map<String, LinkedHashMap<Material, Integer>> dyeRecipeCache = new ConcurrentHashMap<>();
     private final Map<UUID, TailorSession> tailorSessions = new ConcurrentHashMap<>();
     private final Map<UUID, Double> thermalReductionByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Double> outfitCareByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Double> glareShieldByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, EffectBridge.ActiveFit> activeFitsByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastWearTickMs = new ConcurrentHashMap<>();
     private final Set<String> activeOpenPocketUuids = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> adjustingBlindness = ConcurrentHashMap.newKeySet();
 
     private NamespacedKey modArmor;
     private NamespacedKey modSpeed;
@@ -99,7 +133,9 @@ public class TailorManager extends Manager implements Listener {
     private NamespacedKey modBurn;
     private NamespacedKey modWater;
     private NamespacedKey modOxygen;
+    private NamespacedKey modLuck;
     private BukkitTask corpSyncTask;
+    private BukkitTask weddingComfortTask;
 
     public TailorManager(CitySwag plugin) {
         super(plugin);
@@ -113,21 +149,26 @@ public class TailorManager extends Manager implements Listener {
         this.modBurn = new NamespacedKey(plugin, "swag_burn");
         this.modWater = new NamespacedKey(plugin, "swag_water");
         this.modOxygen = new NamespacedKey(plugin, "swag_oxygen");
+        this.modLuck = new NamespacedKey(plugin, "swag_luck");
 
         reloadConfigs();
         Bukkit.getPluginManager().registerEvents(this, plugin);
 
-        // Register TAILOR_GARMENTS and PRINT_PATTERNS in CityCorp, restore saved role grants, and keep synced
         initCityCorpPermissions();
         this.corpSyncTask = Bukkit.getScheduler().runTaskTimer(plugin, this::syncCityCorpPermissions, 100L, 100L);
+        this.weddingComfortTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickWeddingRingComfort, 300L, 300L);
 
         for (Player online : Bukkit.getOnlinePlayers()) {
             recalculatePlayerAttributes(online);
+            if (CitySwag.getRiderRenderer() != null) {
+                CitySwag.getRiderRenderer().refreshOwner(online);
+            }
         }
     }
 
     public void reloadConfigs() {
         this.infusions = Infusion.loadAll();
+        this.gemstones = Gemstone.loadAll();
         this.dyeRecipeCache.clear();
         for (Player online : Bukkit.getOnlinePlayers()) {
             recalculatePlayerAttributes(online);
@@ -153,6 +194,10 @@ public class TailorManager extends Manager implements Listener {
             corpSyncTask.cancel();
             corpSyncTask = null;
         }
+        if (weddingComfortTask != null) {
+            weddingComfortTask.cancel();
+            weddingComfortTask = null;
+        }
         syncCityCorpPermissions();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -165,7 +210,10 @@ public class TailorManager extends Manager implements Listener {
         activeOpenPocketUuids.clear();
         tailorSessions.clear();
         thermalReductionByPlayer.clear();
+        outfitCareByPlayer.clear();
+        glareShieldByPlayer.clear();
         activeFitsByPlayer.clear();
+        adjustingBlindness.clear();
     }
 
     public EffectBridge.ActiveFit getActiveFit(UUID playerId) {
@@ -175,7 +223,6 @@ public class TailorManager extends Manager implements Listener {
 
     // ---- Authorization & Master Pattern Checks ----
 
-    /** True if {@code player} has direct brand/designer authority to tailor {@code design} without a Master Pattern. */
     public boolean canTailorDirectly(Player player, Design design) {
         if (design == null || design.isRemoved()) return false;
         if (!design.isCorporate()) {
@@ -189,7 +236,6 @@ public class TailorManager extends Manager implements Listener {
         return design.getDesignerUuid().equals(player.getUniqueId());
     }
 
-    /** Returns storage slot index (0..35) of a valid Master Pattern for {@code design}, or -1 if none held. */
     public int findHeldPatternSlot(Player player, Design design) {
         if (design == null || design.isRemoved() || design.isLimitedEdition()) return -1;
         ItemStack[] contents = player.getInventory().getStorageContents();
@@ -221,7 +267,6 @@ public class TailorManager extends Manager implements Listener {
         return design.getDesignerUuid().equals(player.getUniqueId());
     }
 
-    /** Lists all active designs {@code player} can tailor (via creator/CityCorp role OR a held Master Pattern). */
     public List<Design> listTailorableDesigns(Player player) {
         syncCityCorpPermissions();
         Set<String> heldPatternDesigns = new HashSet<>();
@@ -261,17 +306,29 @@ public class TailorManager extends Manager implements Listener {
         return cur;
     }
 
-    // ---- Recipe Assembly (Slot Scaling + CIE L*a*b* Dyes + Fabric Tier + Infusions) ----
+    // ---- Recipe Assembly (Clothing, Custom Jewelry & Wearable Bags) ----
 
     public int slotFabricCount(Garment slot) {
+        if (slot.isBag()) {
+            return Configuration.getJewelry() != null
+                    ? Math.max(1, Configuration.getJewelry().getInt("bags.fabric-count", 5)) : 5;
+        }
         return Math.max(1, Configuration.getTailoring().getInt("slot-scaling." + slot.name() + ".fabric", 4));
     }
 
     public int slotThreadCount(Garment slot) {
+        if (slot.isBag()) {
+            return Configuration.getJewelry() != null
+                    ? Math.max(1, Configuration.getJewelry().getInt("bags.thread-count", 3)) : 3;
+        }
         return Math.max(1, Configuration.getTailoring().getInt("slot-scaling." + slot.name() + ".thread", 2));
     }
 
     public int slotDyeCount(Garment slot) {
+        if (slot.isBag()) {
+            return Configuration.getJewelry() != null
+                    ? Math.max(1, Configuration.getJewelry().getInt("bags.dye-count", 4)) : 4;
+        }
         return Math.max(1, Configuration.getTailoring().getInt("slot-scaling." + slot.name() + ".dyes", 6));
     }
 
@@ -291,43 +348,94 @@ public class TailorManager extends Manager implements Listener {
         return opts.get(idx);
     }
 
+    public List<NexoHook.IngredientSpec> metalTierIngredients(QualityTier tier) {
+        if (Configuration.getJewelry() == null) {
+            return List.of(new NexoHook.IngredientSpec(Material.GOLD_INGOT, null, 3));
+        }
+        List<String> raw = Configuration.getJewelry().getStringList("metal-tiers." + tier.name() + ".ingredients");
+        List<NexoHook.IngredientSpec> parsed = NexoHook.parseList(raw);
+        if (parsed.isEmpty()) {
+            return List.of(new NexoHook.IngredientSpec(Material.GOLD_INGOT, null, 3));
+        }
+        return parsed;
+    }
+
+    public double sessionCraftFee(TailorSession session) {
+        Garment slot = session.getDesign().getType();
+        if (slot.isJewelry() && Configuration.getJewelry() != null) {
+            return Math.max(0.0, Configuration.getJewelry().getDouble(
+                    "metal-tiers." + session.getTier().name() + ".fee", 0.0));
+        }
+        return session.getTier().fee();
+    }
+
     public List<NexoHook.IngredientSpec> computeTailorIngredients(TailorSession session) {
         Design design = session.getDesign();
+        Garment slot = design.getType();
         QualityTier tier = session.getTier();
         List<NexoHook.IngredientSpec> raw = new ArrayList<>();
 
-        // 1. Base Fabric for selected QualityTier
-        raw.add(selectedFabricSpec(design, tier, session.getFabricOptionIndex()));
-
-        // 2. Slot-scaled Thread
-        String threadRaw = Configuration.getTailoring().getString("thread-item", "STRING");
-        NexoHook.IngredientSpec threadSpec = NexoHook.IngredientSpec.parse(threadRaw, slotThreadCount(design.getType()));
-        if (threadSpec != null) {
-            raw.add(threadSpec.withAmount(slotThreadCount(design.getType())));
+        if (slot.isJewelry()) {
+            raw.addAll(metalTierIngredients(tier));
+            String gemId = session.getSelectedGemstoneId();
+            if (gemId != null) {
+                Gemstone gem = gemstones.get(gemId.toLowerCase(Locale.ROOT));
+                if (gem != null && gem.supports(slot)) {
+                    raw.addAll(gem.getIngredients());
+                }
+            }
+            if (session.isWeddingRingMode() && Configuration.getJewelry() != null) {
+                raw.addAll(NexoHook.parseList(
+                        Configuration.getJewelry().getStringList("wedding-rings.extra-ingredients")));
+            }
+            return NexoHook.mergeSpecs(raw);
         }
 
-        // 3. Perceptual CIE L*a*b* Proportional Dyes
+        // Clothing OR Wearable Bag
+        raw.add(selectedFabricSpec(design, tier, session.getFabricOptionIndex()));
+
+        String threadRaw = Configuration.getTailoring().getString("thread-item", "STRING");
+        NexoHook.IngredientSpec threadSpec = NexoHook.IngredientSpec.parse(threadRaw, slotThreadCount(slot));
+        if (threadSpec != null) {
+            raw.add(threadSpec.withAmount(slotThreadCount(slot)));
+        }
+
         for (Map.Entry<Material, Integer> e : getProportionalDyes(design).entrySet()) {
             raw.add(new NexoHook.IngredientSpec(e.getKey(), null, e.getValue()));
         }
 
-        // 4. Tier Extra Boosters (e.g. Honeycomb + Glow Ink Pigment for Prime)
+        if (slot.isBag() && Configuration.getJewelry() != null) {
+            raw.addAll(NexoHook.parseList(
+                    Configuration.getJewelry().getStringList("bags.clasp-by-tier." + tier.name())));
+        }
+
         raw.addAll(tier.extraIngredients());
 
-        // 5. Optional Selected Infusions (up to max-infusions-per-garment)
-        for (String infId : session.getSelectedInfusions()) {
-            Infusion inf = infusions.get(infId);
-            if (inf != null && inf.supports(design.getType())) {
-                raw.addAll(inf.getIngredients());
+        if (slot.isClothing()) {
+            for (String infId : session.getSelectedInfusions()) {
+                Infusion inf = infusions.get(infId);
+                if (inf != null && inf.supports(slot)) {
+                    raw.addAll(inf.getIngredients());
+                }
             }
         }
         return NexoHook.mergeSpecs(raw);
     }
 
     public List<Infusion> getCompatibleInfusions(Garment slot) {
+        if (slot == null || !slot.isClothing()) return List.of();
         List<Infusion> list = new ArrayList<>();
         for (Infusion inf : infusions.values()) {
             if (inf.supports(slot)) list.add(inf);
+        }
+        return list;
+    }
+
+    public List<Gemstone> getCompatibleGemstones(Garment slot) {
+        if (slot == null || !slot.isJewelry()) return List.of();
+        List<Gemstone> list = new ArrayList<>();
+        for (Gemstone gem : gemstones.values()) {
+            if (gem.supports(slot)) list.add(gem);
         }
         return list;
     }
@@ -336,18 +444,35 @@ public class TailorManager extends Manager implements Listener {
         return Math.clamp(Configuration.getInfusions().getInt("max-infusions-per-garment", 2), 1, 4);
     }
 
-    // ---- 1-Click Tailoring, Master Pattern Printing, Retrofitting & Steam Repair ----
+    // ---- 1-Click Crafting (Clothes, Jewelry, Matched Wedding Ring Pairs & Wearable Bags) ----
 
     public boolean tailorGarment(Player player, TailorSession session) {
         Design design = session.getDesign();
         if (design.isRemoved()) return false;
-        if (design.isSoldOut()) {
+        boolean weddingMode = session.isWeddingRingMode();
+        int copiesToMint = weddingMode ? 2 : 1;
+
+        if (design.isSoldOut()
+                || (design.isLimitedEdition() && design.getMintedCount() + copiesToMint > design.getMaxEditions())) {
             Text.send(player, "sold-out", "%name%", design.getName());
             return false;
         }
-        if (player.getInventory().firstEmpty() == -1) {
+
+        int emptySlots = countEmptyStorageSlots(player.getInventory());
+        if (emptySlots < copiesToMint) {
             Text.send(player, "inventory-full");
             return false;
+        }
+
+        if (weddingMode) {
+            boolean requireMM = Configuration.getJewelry() == null
+                    || Configuration.getJewelry().getBoolean("wedding-rings.require-marriage-master-when-installed", true);
+            if (requireMM && MarriageMasterHook.isAvailable()
+                    && !MarriageMasterHook.areMarried(session.getWeddingPartnerAUuid(), session.getWeddingPartnerBUuid())) {
+                Text.send(player, "wedding-not-married");
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                return false;
+            }
         }
 
         boolean directAuth = canTailorDirectly(player, design);
@@ -369,7 +494,7 @@ public class TailorManager extends Manager implements Listener {
             return false;
         }
 
-        double fee = session.getTier().fee();
+        double fee = sessionCraftFee(session);
         if (fee > 0 && !chargePlayerOrCorp(player, design, directAuth, fee)) {
             return false;
         }
@@ -378,7 +503,6 @@ public class TailorManager extends Manager implements Listener {
             return false;
         }
 
-        // Consume 1 Master Pattern run if player tailored via held Master Pattern
         if (!directAuth && patternSlot >= 0) {
             ItemStack[] storage = player.getInventory().getStorageContents();
             ItemStack pat = storage[patternSlot];
@@ -389,34 +513,71 @@ public class TailorManager extends Manager implements Listener {
             player.getInventory().setStorageContents(storage);
         }
 
-        CitySwag.getDatabaseManager().incrementMintedCount(design);
-        int editionNumber = design.getMintedCount();
+        List<String> validInfusions = design.getType().isClothing()
+                ? session.getSelectedInfusions().stream()
+                    .filter(id -> infusions.containsKey(id) && infusions.get(id).supports(design.getType()))
+                    .limit(getMaxInfusionsPerGarment())
+                    .toList()
+                : List.of();
 
-        List<String> validInfusions = session.getSelectedInfusions().stream()
-                .filter(id -> infusions.containsKey(id) && infusions.get(id).supports(design.getType()))
-                .limit(getMaxInfusionsPerGarment())
-                .toList();
+        String validGem = null;
+        if (design.getType().isJewelry() && session.getSelectedGemstoneId() != null) {
+            Gemstone g = gemstones.get(session.getSelectedGemstoneId().toLowerCase(Locale.ROOT));
+            if (g != null && g.supports(design.getType())) {
+                validGem = g.getId();
+            }
+        }
+        String engraving = design.getType().isJewelry() && session.hasEngraving()
+                ? session.getEngravingText().trim() : null;
+        String coupleLabel = weddingMode
+                ? (session.getWeddingPartnerAName() + " & " + session.getWeddingPartnerBName())
+                : null;
 
-        ItemStack garment = GarmentItem.createGarment(
-                design, player.getName(), player.getUniqueId(),
-                editionNumber, session.getTier(), validInfusions, infusions
-        );
-        player.getInventory().addItem(garment);
+        int firstEdition = 0;
+        for (int c = 0; c < copiesToMint; c++) {
+            CitySwag.getDatabaseManager().incrementMintedCount(design);
+            int editionNumber = design.getMintedCount();
+            if (c == 0) firstEdition = editionNumber;
 
-        // Ensure tailor sees unsynced texture immediately if not yet compiled into Nexo pack.zip
+            ItemStack crafted = GarmentItem.createGarment(
+                    design, player.getName(), player.getUniqueId(),
+                    editionNumber, session.getTier(), validInfusions, infusions,
+                    validGem, engraving,
+                    weddingMode ? session.getWeddingPartnerAUuid() : null,
+                    weddingMode ? session.getWeddingPartnerBUuid() : null,
+                    coupleLabel
+            );
+            player.getInventory().addItem(crafted);
+        }
+
         if (!design.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
             CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
         }
 
-        String edLabel = design.isLimitedEdition()
-                ? ("#" + editionNumber + "/" + design.getMaxEditions())
-                : ("#" + editionNumber);
-        player.playSound(player.getLocation(), Sound.UI_LOOM_TAKE_RESULT, 0.85f, 1.15f);
+        String tierLabel = design.getType().isJewelry()
+                ? GarmentItem.metalTierLabel(session.getTier())
+                : session.getTier().displayName();
+        String edLabel = weddingMode
+                ? "Matched Pair"
+                : (design.isLimitedEdition()
+                    ? ("#" + firstEdition + "/" + design.getMaxEditions())
+                    : ("#" + firstEdition));
+        player.playSound(player.getLocation(),
+                design.getType().isJewelry() ? Sound.BLOCK_AMETHYST_BLOCK_CHIME : Sound.UI_LOOM_TAKE_RESULT,
+                0.85f, 1.15f);
         Text.send(player, "tailored",
                 "%name%", design.getName(),
-                "%tier%", session.getTier().displayName(),
+                "%tier%", tierLabel,
                 "%edition%", edLabel);
         return true;
+    }
+
+    private static int countEmptyStorageSlots(PlayerInventory inv) {
+        int empty = 0;
+        for (ItemStack st : inv.getStorageContents()) {
+            if (st == null || st.getType().isAir()) empty++;
+        }
+        return empty;
     }
 
     public boolean printMasterPattern(Player player, Design design) {
@@ -465,7 +626,9 @@ public class TailorManager extends Manager implements Listener {
     }
 
     public boolean retrofitInfusion(Player player, ItemStack targetGarment, Infusion infusion) {
-        if (!GarmentItem.isGarment(targetGarment) || infusion == null) return false;
+        if (!GarmentItem.isGarment(targetGarment) || !GarmentItem.isClothingItem(targetGarment) || infusion == null) {
+            return false;
+        }
         List<String> current = GarmentItem.getInfusionIds(targetGarment);
         int maxInf = getMaxInfusionsPerGarment();
         if (current.size() >= maxInf) {
@@ -525,15 +688,7 @@ public class TailorManager extends Manager implements Listener {
     }
 
     public Garment resolveGarmentSlot(ItemStack stack) {
-        String designId = GarmentItem.getDesignId(stack);
-        Design d = CitySwag.getDatabaseManager().getDesign(designId);
-        if (d != null) return d.getType();
-        return switch (stack.getType()) {
-            case LEATHER_HELMET -> Garment.HAT;
-            case LEATHER_CHESTPLATE -> Garment.SHIRT;
-            case LEATHER_LEGGINGS -> Garment.PANTS;
-            default -> Garment.BOOTS;
-        };
+        return GarmentItem.getSlotType(stack);
     }
 
     private boolean chargePlayerOrCorp(Player player, Design design, boolean directAuth, double fee) {
@@ -554,37 +709,229 @@ public class TailorManager extends Manager implements Listener {
         return true;
     }
 
-    // ---- Worn Infusion Attributes & 4-Piece Collection Synergy ----
+    // ---- Phase 6: Equipping, Unequipping & 3D Visibility Toggling for Jewelry & Bags ----
 
-    public boolean hasCollectionSynergy(Player player) {
-        if (!Configuration.getInfusions().getBoolean("collection-synergy.enabled", true)) return false;
-        int req = Configuration.getInfusions().getInt("collection-synergy.required-pieces", 4);
-        ItemStack[] armor = player.getInventory().getArmorContents();
-        String refBrand = null;
-        String refColl = null;
-        int matched = 0;
+    public boolean equipAccessoryFromStorage(Player player, int storageSlot) {
+        if (isRestrictedByPolice(player)) {
+            Text.send(player, "pockets-cuffed");
+            return false;
+        }
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        if (storageSlot < 0 || storageSlot >= storage.length) return false;
+        ItemStack clicked = storage[storageSlot];
+        if (!GarmentItem.isAccessoryItem(clicked)) return false;
 
-        for (ItemStack piece : armor) {
-            if (!GarmentItem.isGarment(piece) || GarmentItem.getConditionPercent(piece) <= 0) continue;
-            String b = GarmentItem.getBrandName(piece);
-            String c = GarmentItem.getCollection(piece);
-            if (refBrand == null) {
-                refBrand = b;
-                refColl = c;
-                matched = 1;
-            } else if (refBrand.equalsIgnoreCase(b) && refColl.equalsIgnoreCase(c)) {
-                matched++;
+        Garment slot = GarmentItem.getSlotType(clicked);
+        if (slot == null || !slot.isAccessory()) return false;
+
+        closeOpenPocketsIfAny(player);
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        ItemStack existing = loadout.get(slot);
+
+        if (slot == Garment.BACK && hasNonEmptyPockets(existing)) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "bag-unequip-blocked");
+            return false;
+        }
+
+        ItemStack oneToEquip = clicked.clone();
+        oneToEquip.setAmount(1);
+
+        if (clicked.getAmount() > 1) {
+            if (existing != null && player.getInventory().firstEmpty() == -1) {
+                Text.send(player, "inventory-full");
+                return false;
+            }
+            clicked.setAmount(clicked.getAmount() - 1);
+            storage[storageSlot] = clicked;
+            player.getInventory().setStorageContents(storage);
+            if (existing != null) {
+                player.getInventory().addItem(existing);
+            }
+        } else {
+            storage[storageSlot] = existing;
+            player.getInventory().setStorageContents(storage);
+        }
+
+        loadout.set(slot, oneToEquip);
+        CitySwag.getDatabaseManager().saveAccessoryLoadout(loadout);
+
+        Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(oneToEquip));
+        if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
+            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
+        }
+
+        recalculatePlayerAttributes(player);
+        if (CitySwag.getRiderRenderer() != null) {
+            CitySwag.getRiderRenderer().refreshOwner(player);
+        }
+        player.playSound(player.getLocation(),
+                slot.isBag() ? Sound.ITEM_ARMOR_EQUIP_LEATHER : Sound.ITEM_ARMOR_EQUIP_GOLD, 0.85f, 1.2f);
+        return true;
+    }
+
+    public boolean unequipAccessoryToPlayer(Player player, Garment slot) {
+        if (slot == null || !slot.isAccessory()) return false;
+        if (isRestrictedByPolice(player)) {
+            Text.send(player, "pockets-cuffed");
+            return false;
+        }
+        closeOpenPocketsIfAny(player);
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        ItemStack existing = loadout.get(slot);
+        if (existing == null) return false;
+
+        if (slot == Garment.BACK && hasNonEmptyPockets(existing)) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "bag-unequip-blocked");
+            return false;
+        }
+        if (player.getInventory().firstEmpty() == -1) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "inventory-full");
+            return false;
+        }
+
+        loadout.set(slot, null);
+        CitySwag.getDatabaseManager().saveAccessoryLoadout(loadout);
+        player.getInventory().addItem(existing);
+
+        recalculatePlayerAttributes(player);
+        if (CitySwag.getRiderRenderer() != null) {
+            CitySwag.getRiderRenderer().refreshOwner(player);
+        }
+        player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.8f, 0.95f);
+        return true;
+    }
+
+    public boolean toggleAccessory3dVisible(Player player, Garment slot) {
+        if (slot == null || !slot.supports3dRider) return false;
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        int maxVis = CitySwag.getRiderRenderer() != null ? CitySwag.getRiderRenderer().getMaxVisiblePerPlayer() : 3;
+        boolean nowVis = loadout.toggleVisible3d(slot, maxVis);
+        CitySwag.getDatabaseManager().saveAccessoryLoadout(loadout);
+        if (CitySwag.getRiderRenderer() != null) {
+            CitySwag.getRiderRenderer().refreshOwner(player);
+        }
+        return nowVis;
+    }
+
+    public ItemStack snatchRandomEquippedJewelry(Player victim) {
+        if (victim == null) return null;
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().peekAccessoryLoadout(victim.getUniqueId());
+        if (loadout == null || loadout.isEmpty()) return null;
+
+        List<Garment> candidates = new ArrayList<>();
+        for (Garment slot : PICKPOCKETABLE_JEWELRY_SLOTS) {
+            ItemStack item = loadout.get(slot);
+            if (GarmentItem.isGarment(item) && !GarmentItem.isWeddingRing(item)) {
+                candidates.add(slot);
             }
         }
-        return matched >= req;
+        if (candidates.isEmpty()) return null;
+
+        Garment chosen = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+        ItemStack stolen = loadout.get(chosen);
+        loadout.set(chosen, null);
+        CitySwag.getDatabaseManager().saveAccessoryLoadout(loadout);
+        recalculatePlayerAttributes(victim);
+        if (CitySwag.getRiderRenderer() != null) {
+            CitySwag.getRiderRenderer().refreshOwner(victim);
+        }
+        return stolen;
     }
+
+    // ---- Brand Set Wildcard & +10% / +15% Collection Bonus ----
+
+    public static SetBonusSnapshot evaluateSetBonus(
+            List<ItemStack> activeClothing,
+            List<ItemStack> activeAccessories,
+            boolean wildcardEnabled,
+            int requiredPieces,
+            double fourPieceMult,
+            double fivePieceMult
+    ) {
+        record KeyPair(String brandKey, String collKey, String displayBrand, String displayColl) {}
+        Map<String, KeyPair> labels = new LinkedHashMap<>();
+        Map<String, Integer> clothCounts = new LinkedHashMap<>();
+        Map<String, Integer> accCounts = new LinkedHashMap<>();
+
+        if (activeClothing != null) {
+            for (ItemStack c : activeClothing) {
+                if (!GarmentItem.isGarment(c) || GarmentItem.getConditionPercent(c) <= 0) continue;
+                String b = GarmentItem.getBrandName(c);
+                String col = GarmentItem.getCollection(c);
+                String k = b.toLowerCase(Locale.ROOT) + "\0" + col.toLowerCase(Locale.ROOT);
+                labels.putIfAbsent(k, new KeyPair(b.toLowerCase(Locale.ROOT), col.toLowerCase(Locale.ROOT), b, col));
+                clothCounts.merge(k, 1, Integer::sum);
+            }
+        }
+        if (activeAccessories != null) {
+            for (ItemStack a : activeAccessories) {
+                if (!GarmentItem.isGarment(a) || GarmentItem.getConditionPercent(a) <= 0) continue;
+                String b = GarmentItem.getBrandName(a);
+                String col = GarmentItem.getCollection(a);
+                String k = b.toLowerCase(Locale.ROOT) + "\0" + col.toLowerCase(Locale.ROOT);
+                labels.putIfAbsent(k, new KeyPair(b.toLowerCase(Locale.ROOT), col.toLowerCase(Locale.ROOT), b, col));
+                accCounts.merge(k, 1, Integer::sum);
+            }
+        }
+
+        SetBonusSnapshot best = SetBonusSnapshot.NONE;
+        for (Map.Entry<String, KeyPair> e : labels.entrySet()) {
+            String k = e.getKey();
+            int cCnt = clothCounts.getOrDefault(k, 0);
+            int aCnt = accCounts.getOrDefault(k, 0);
+            double mult = 1.0;
+            if (cCnt >= requiredPieces && aCnt >= 1) {
+                mult = fivePieceMult;
+            } else if (cCnt >= requiredPieces) {
+                mult = fourPieceMult;
+            } else if (wildcardEnabled && cCnt >= Math.max(1, requiredPieces - 1) && (cCnt + aCnt) >= requiredPieces) {
+                // At least 3 matching clothes + 1 matching jewelry wildcard = 4-piece +10% bonus
+                mult = fourPieceMult;
+            }
+            if (mult > best.multiplier()) {
+                best = new SetBonusSnapshot(mult, cCnt, aCnt, e.getValue().displayBrand(), e.getValue().displayColl());
+            }
+        }
+        return best;
+    }
+
+    public SetBonusSnapshot getSetBonusSnapshot(Player player) {
+        if (player == null || !Configuration.getInfusions().getBoolean("collection-synergy.enabled", true)) {
+            return SetBonusSnapshot.NONE;
+        }
+        int req = Configuration.getInfusions().getInt("collection-synergy.required-pieces", 4);
+        double fourMult = Configuration.getInfusions().getDouble("collection-synergy.bonus-multiplier", 1.10);
+        boolean wildcard = Configuration.getJewelry() == null
+                || Configuration.getJewelry().getBoolean("brand-set-bonus.jewelry-acts-as-wildcard", true);
+        double fiveMult = Configuration.getJewelry() != null
+                ? Configuration.getJewelry().getDouble("brand-set-bonus.five-piece-multiplier", 1.15) : 1.15;
+
+        List<ItemStack> clothes = Arrays.asList(player.getInventory().getArmorContents());
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        List<ItemStack> accs = new ArrayList<>();
+        if (loadout != null) {
+            for (Garment s : AccessoryLoadout.SLOTS) {
+                ItemStack it = loadout.get(s);
+                if (it != null) accs.add(it);
+            }
+        }
+        return evaluateSetBonus(clothes, accs, wildcard, req, fourMult, fiveMult);
+    }
+
+    public boolean hasCollectionSynergy(Player player) {
+        return getSetBonusSnapshot(player).active();
+    }
+
+    // ---- Worn Infusion & Gemstone Attributes ----
 
     public void recalculatePlayerAttributes(Player player) {
         if (player == null || !player.isOnline()) return;
 
-        double synergyMult = hasCollectionSynergy(player)
-                ? Configuration.getInfusions().getDouble("collection-synergy.bonus-multiplier", 1.10)
-                : 1.0;
+        SetBonusSnapshot setBonus = getSetBonusSnapshot(player);
+        double synergyMult = setBonus.multiplier();
 
         double bonusArmor = 0.0;
         double hatArmor = 0.0;
@@ -593,6 +940,12 @@ public class TailorManager extends Manager implements Listener {
         double thermalRed = 0.0;
         double hydroEff = 0.0;
         double maskRed = 0.0;
+
+        double bonusLuck = 0.0;
+        double outfitCare = 0.0;
+        double steadyHands = 0.0;
+        double watchPrecision = 0.0;
+        double glareShield = 0.0;
 
         PlayerInventory inv = player.getInventory();
         ItemStack chest = inv.getChestplate();
@@ -626,16 +979,44 @@ public class TailorManager extends Manager implements Listener {
             }
         }
 
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        if (acc != null) {
+            for (Garment slot : AccessoryLoadout.SLOTS) {
+                ItemStack piece = acc.get(slot);
+                if (!GarmentItem.isJewelryItem(piece)) continue;
+                String gemId = GarmentItem.getGemstoneId(piece);
+                if (gemId == null) continue;
+                Gemstone gem = gemstones.get(gemId);
+                if (gem == null) continue;
+                QualityTier tier = GarmentItem.getQualityTier(piece);
+                double val = gem.effectValue(tier) * synergyMult;
+                switch (gem.getType()) {
+                    case LUCK -> bonusLuck += val;
+                    case OUTFIT_CARE -> outfitCare += val;
+                    case STEADY_HANDS -> steadyHands += val;
+                    case WATCH_PRECISION -> watchPrecision += val;
+                    case GLARE_SHIELD -> glareShield += val;
+                }
+            }
+        }
+
         fallRed = Math.min(0.75, fallRed);
         thermalRed = Math.min(0.75, thermalRed);
         hydroEff = Math.min(1.0, hydroEff);
         maskRed = Math.min(0.80, maskRed);
+        outfitCare = Math.min(0.75, outfitCare);
+        steadyHands = Math.min(0.35, steadyHands);
+        watchPrecision = Math.min(0.25, watchPrecision);
+        glareShield = Math.min(0.65, glareShield);
 
-        if (thermalRed > 0.0) {
-            thermalReductionByPlayer.put(player.getUniqueId(), thermalRed);
-        } else {
-            thermalReductionByPlayer.remove(player.getUniqueId());
-        }
+        if (thermalRed > 0.0) thermalReductionByPlayer.put(player.getUniqueId(), thermalRed);
+        else thermalReductionByPlayer.remove(player.getUniqueId());
+
+        if (outfitCare > 0.0) outfitCareByPlayer.put(player.getUniqueId(), outfitCare);
+        else outfitCareByPlayer.remove(player.getUniqueId());
+
+        if (glareShield > 0.0) glareShieldByPlayer.put(player.getUniqueId(), glareShield);
+        else glareShieldByPlayer.remove(player.getUniqueId());
 
         EffectBridge.ActiveFit fit = new EffectBridge.ActiveFit(
                 Math.min(0.30, bonusArmor * 0.04),
@@ -645,7 +1026,10 @@ public class TailorManager extends Manager implements Listener {
                 Math.min(0.65, fallRed * 1.15),
                 Math.min(0.60, bonusArmor * 0.12),
                 maskRed,
-                hasChestGarment
+                hasChestGarment,
+                steadyHands,
+                watchPrecision,
+                glareShield
         );
         activeFitsByPlayer.put(player.getUniqueId(), fit);
 
@@ -655,6 +1039,7 @@ public class TailorManager extends Manager implements Listener {
         applyModifier(player, Attribute.BURNING_TIME, modBurn, -thermalRed, AttributeModifier.Operation.ADD_NUMBER);
         applyModifier(player, Attribute.WATER_MOVEMENT_EFFICIENCY, modWater, hydroEff, AttributeModifier.Operation.ADD_NUMBER);
         applyModifier(player, Attribute.OXYGEN_BONUS, modOxygen, hydroEff * 3.0, AttributeModifier.Operation.ADD_NUMBER);
+        applyModifier(player, Attribute.LUCK, modLuck, bonusLuck, AttributeModifier.Operation.ADD_NUMBER);
     }
 
     private void applyModifier(Player player, Attribute attribute, NamespacedKey key,
@@ -677,6 +1062,8 @@ public class TailorManager extends Manager implements Listener {
 
     private void stripPlayerAttributes(Player player) {
         thermalReductionByPlayer.remove(player.getUniqueId());
+        outfitCareByPlayer.remove(player.getUniqueId());
+        glareShieldByPlayer.remove(player.getUniqueId());
         activeFitsByPlayer.remove(player.getUniqueId());
         removeMod(player, Attribute.ARMOR, modArmor);
         removeMod(player, Attribute.MOVEMENT_SPEED, modSpeed);
@@ -684,6 +1071,7 @@ public class TailorManager extends Manager implements Listener {
         removeMod(player, Attribute.BURNING_TIME, modBurn);
         removeMod(player, Attribute.WATER_MOVEMENT_EFFICIENCY, modWater);
         removeMod(player, Attribute.OXYGEN_BONUS, modOxygen);
+        removeMod(player, Attribute.LUCK, modLuck);
     }
 
     private static void removeMod(Player player, Attribute attr, NamespacedKey key) {
@@ -694,7 +1082,71 @@ public class TailorManager extends Manager implements Listener {
         }
     }
 
-    // ---- Worn Cargo Pockets (/swag pockets) ----
+    // ---- Matched Wedding Ring Aura (Partner Comfort & Zero Wear within 20m) ----
+
+    public boolean isSpouseNearbyWithMatchedRing(Player player) {
+        if (player == null || !player.isOnline()) return false;
+        AccessoryLoadout myAcc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        if (myAcc == null) return false;
+        ItemStack myRing = myAcc.get(Garment.FINGER);
+        UUID spouseUuid = GarmentItem.getWeddingSpouseFor(myRing, player.getUniqueId());
+        if (spouseUuid == null) return false;
+
+        Player spouse = Bukkit.getPlayer(spouseUuid);
+        if (spouse == null || !spouse.isOnline() || !spouse.getWorld().equals(player.getWorld())) return false;
+
+        double radius = Configuration.getJewelry() != null
+                ? Configuration.getJewelry().getDouble("wedding-rings.partner-radius", 20.0) : 20.0;
+        if (spouse.getLocation().distanceSquared(player.getLocation()) > radius * radius) return false;
+
+        AccessoryLoadout spouseAcc = CitySwag.getDatabaseManager().peekAccessoryLoadout(spouseUuid);
+        if (spouseAcc == null) return false;
+        ItemStack spouseRing = spouseAcc.get(Garment.FINGER);
+        return player.getUniqueId().equals(GarmentItem.getWeddingSpouseFor(spouseRing, spouseUuid));
+    }
+
+    private void tickWeddingRingComfort() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!isSpouseNearbyWithMatchedRing(player)) continue;
+            if (CitySwag.getClosetManager() != null && CitySwag.getClosetManager().isInCombatCooldown(player)) continue;
+
+            ItemStack[] armor = player.getInventory().getArmorContents();
+            boolean restoredAny = false;
+            for (ItemStack piece : armor) {
+                if (!GarmentItem.isGarment(piece)) continue;
+                int hits = GarmentItem.getConditionHits(piece);
+                if (hits <= 0) continue;
+                int beforePct = GarmentItem.getConditionPercent(piece);
+                var meta = piece.getItemMeta();
+                meta.getPersistentDataContainer().set(
+                        new NamespacedKey(plugin, "condition_hits"),
+                        org.bukkit.persistence.PersistentDataType.INTEGER,
+                        Math.max(0, hits - 1)
+                );
+                piece.setItemMeta(meta);
+                if (GarmentItem.getConditionPercent(piece) != beforePct) {
+                    GarmentItem.refreshLore(piece, infusions);
+                }
+                restoredAny = true;
+            }
+            if (restoredAny) {
+                player.getInventory().setArmorContents(armor);
+            }
+        }
+    }
+
+    public static String formatWorldClock(World world) {
+        long ticks = world != null ? world.getTime() : 0L;
+        int totalMinutes = (int) (((ticks + 6000L) % 24000L) * 60L / 1000L);
+        int h24 = (totalMinutes / 60) % 24;
+        int min = totalMinutes % 60;
+        String ampm = h24 >= 12 ? "PM" : "AM";
+        int h12 = h24 % 12;
+        if (h12 == 0) h12 = 12;
+        return String.format("%d:%02d %s", h12, min, ampm);
+    }
+
+    // ---- Worn Cargo Pockets & Wearable Bags (/swag pockets & /swag bag) ----
 
     public boolean hasNonEmptyPockets(ItemStack stack) {
         if (!GarmentItem.isGarment(stack)) return false;
@@ -735,44 +1187,54 @@ public class TailorManager extends Manager implements Listener {
         }
         ItemStack shirt = player.getInventory().getChestplate();
         ItemStack pants = player.getInventory().getLeggings();
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        ItemStack bag = acc.get(Garment.BACK);
 
         int shirtCap = GarmentItem.getPocketCapacity(shirt, infusions);
         int pantsCap = GarmentItem.getPocketCapacity(pants, infusions);
+        int bagCap = GarmentItem.isBagItem(bag) ? GarmentItem.getPocketCapacity(bag, infusions) : 0;
 
-        if (shirtCap <= 0 && pantsCap <= 0) {
+        if (shirtCap <= 0 && pantsCap <= 0 && bagCap <= 0) {
             Text.send(player, "no-cargo-pockets");
             return;
         }
 
         String shirtUuid = shirtCap > 0 ? GarmentItem.ensureGarmentUuid(shirt) : null;
         String pantsUuid = pantsCap > 0 ? GarmentItem.ensureGarmentUuid(pants) : null;
-
-        // Guard against simultaneous dual-open of the exact same garment UUID
-        if ((shirtUuid != null && activeOpenPocketUuids.contains(shirtUuid))
-                || (pantsUuid != null && activeOpenPocketUuids.contains(pantsUuid))) {
-            Text.send(player, "pockets-busy");
-            return;
-        }
-        if (shirtUuid != null && shirtUuid.equals(pantsUuid)) {
-            Text.send(player, "pockets-busy");
-            return;
+        String bagUuid = null;
+        if (bagCap > 0) {
+            bagUuid = GarmentItem.ensureGarmentUuid(bag);
+            acc.set(Garment.BACK, bag);
+            CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
         }
 
-        if (shirtUuid != null) activeOpenPocketUuids.add(shirtUuid);
-        if (pantsUuid != null) activeOpenPocketUuids.add(pantsUuid);
+        Set<String> candidateUuids = new HashSet<>();
+        for (String u : Arrays.asList(shirtUuid, pantsUuid, bagUuid)) {
+            if (u == null) continue;
+            if (!candidateUuids.add(u) || activeOpenPocketUuids.contains(u)) {
+                Text.send(player, "pockets-busy");
+                return;
+            }
+        }
+
+        activeOpenPocketUuids.addAll(candidateUuids);
 
         ItemStack[] shirtItems = shirtUuid != null
                 ? CitySwag.getDatabaseManager().loadPocketItems(shirtUuid, shirtCap) : null;
         ItemStack[] pantsItems = pantsUuid != null
                 ? CitySwag.getDatabaseManager().loadPocketItems(pantsUuid, pantsCap) : null;
+        ItemStack[] bagItems = bagUuid != null
+                ? CitySwag.getDatabaseManager().loadPocketItems(bagUuid, bagCap) : null;
 
-        String title = Configuration.getGuis().getString("pockets.title", "<dark_gray>Worn Cargo Pockets");
+        String title = Configuration.getGuis().getString("pockets.title", "<dark_gray>Pockets & Bag");
         PocketsGui gui = new PocketsGui(
                 player, title,
                 shirtUuid, shirtUuid != null ? GarmentItem.getDesignName(shirt) : "", shirtCap,
                 shirtUuid != null && GarmentItem.getConditionPercent(shirt) <= 0, shirtItems,
                 pantsUuid, pantsUuid != null ? GarmentItem.getDesignName(pants) : "", pantsCap,
-                pantsUuid != null && GarmentItem.getConditionPercent(pants) <= 0, pantsItems
+                pantsUuid != null && GarmentItem.getConditionPercent(pants) <= 0, pantsItems,
+                bagUuid, bagUuid != null ? GarmentItem.getDesignName(bag) : "", bagCap,
+                bagUuid != null && GarmentItem.getConditionPercent(bag) <= 0, bagItems
         );
         player.playSound(player.getLocation(), Sound.ITEM_BUNDLE_DROP_CONTENTS, 0.7f, 1.15f);
         player.openInventory(gui.getInventory());
@@ -817,21 +1279,44 @@ public class TailorManager extends Manager implements Listener {
                     GarmentItem.refreshLore(wornPants, infusions);
                 }
             }
+            if (pGui.getBagUuid() != null && pGui.getBagCapacity() > 0) {
+                ItemStack[] extracted = pGui.extractItemsFor(pGui.getBagUuid(), pGui.getBagCapacity());
+                CitySwag.getDatabaseManager().savePocketItems(pGui.getBagUuid(), extracted);
+                AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+                if (acc != null) {
+                    ItemStack wornBag = acc.get(Garment.BACK);
+                    if (GarmentItem.isBagItem(wornBag)
+                            && pGui.getBagUuid().equals(GarmentItem.getGarmentUuid(wornBag))) {
+                        GarmentItem.refreshLore(wornBag, infusions);
+                        acc.set(Garment.BACK, wornBag);
+                        CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+                    }
+                }
+            }
         } finally {
             activeOpenPocketUuids.removeAll(pGui.openGarmentUuids());
         }
     }
 
-    /**
-     * Extracts all items matching {@code filter} out of {@code player}'s worn Shirt & Pants Cargo Pockets
-     * (used by CityPolice Frisk to inspect & pull contraband hidden in pockets).
-     */
     public List<ItemStack> extractMatchingFromWornPockets(Player player, Predicate<ItemStack> filter) {
         closeOpenPocketsIfAny(player);
         List<ItemStack> extracted = new ArrayList<>();
         PlayerInventory inv = player.getInventory();
         extractFromSingleGarment(inv.getChestplate(), filter, extracted);
         extractFromSingleGarment(inv.getLeggings(), filter, extracted);
+
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        if (acc != null) {
+            ItemStack bag = acc.get(Garment.BACK);
+            if (GarmentItem.isBagItem(bag)) {
+                int before = extracted.size();
+                extractFromSingleGarment(bag, filter, extracted);
+                if (extracted.size() != before) {
+                    acc.set(Garment.BACK, bag);
+                    CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+                }
+            }
+        }
         return extracted;
     }
 
@@ -839,7 +1324,7 @@ public class TailorManager extends Manager implements Listener {
         if (!GarmentItem.isGarment(garment)) return;
         String gUuid = GarmentItem.getGarmentUuid(garment);
         if (gUuid == null || gUuid.isBlank()) return;
-        int cap = Math.max(9, GarmentItem.getPocketCapacity(garment, infusions));
+        int cap = Math.max(18, GarmentItem.getPocketCapacity(garment, infusions));
         ItemStack[] stored = CitySwag.getDatabaseManager().loadPocketItems(gUuid, cap);
         boolean changed = false;
         for (int i = 0; i < stored.length; i++) {
@@ -860,10 +1345,6 @@ public class TailorManager extends Manager implements Listener {
         }
     }
 
-    /**
-     * Places {@code items} back into {@code player}'s worn Shirt & Pants Cargo Pockets where capacity permits
-     * (used by CityPolice when returning unfound contraband after a frisk), returning any overflow stacks.
-     */
     public List<ItemStack> returnItemsToWornPockets(Player player, List<ItemStack> items) {
         closeOpenPocketsIfAny(player);
         List<ItemStack> remaining = new ArrayList<>();
@@ -878,6 +1359,17 @@ public class TailorManager extends Manager implements Listener {
         remaining = putIntoSingleGarment(inv.getChestplate(), remaining);
         if (!remaining.isEmpty()) {
             remaining = putIntoSingleGarment(inv.getLeggings(), remaining);
+        }
+        if (!remaining.isEmpty()) {
+            AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+            if (acc != null) {
+                ItemStack bag = acc.get(Garment.BACK);
+                if (GarmentItem.isBagItem(bag)) {
+                    remaining = putIntoSingleGarment(bag, remaining);
+                    acc.set(Garment.BACK, bag);
+                    CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+                }
+            }
         }
         return remaining;
     }
@@ -935,9 +1427,6 @@ public class TailorManager extends Manager implements Listener {
         return leftovers;
     }
 
-    /**
-     * Spills and deletes all items stored under {@code garment}'s Cargo Pockets, resetting its pocket lore/UUID.
-     */
     public List<ItemStack> spillAllPocketItems(ItemStack garment, Set<String> alreadySpilled) {
         if (!GarmentItem.isGarment(garment)) return List.of();
         String gUuid = GarmentItem.getGarmentUuid(garment);
@@ -946,7 +1435,7 @@ public class TailorManager extends Manager implements Listener {
             GarmentItem.clearEmptyPocketState(garment, infusions);
             return List.of();
         }
-        int cap = Math.max(9, GarmentItem.getPocketCapacity(garment, infusions));
+        int cap = Math.max(18, GarmentItem.getPocketCapacity(garment, infusions));
         ItemStack[] stored = CitySwag.getDatabaseManager().loadPocketItems(gUuid, cap);
         List<ItemStack> drops = new ArrayList<>();
         for (ItemStack it : stored) {
@@ -1061,6 +1550,29 @@ public class TailorManager extends Manager implements Listener {
         if (GarmentItem.isGarment(wornLegs)) {
             extraDrops.addAll(spillAllPocketItems(wornLegs, spilledUuids));
         }
+
+        // Drop equipped Jewelry & Wearable Bags (spilling Bag contents), EXCEPT Matched Wedding Rings
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        if (acc != null && !acc.isEmpty()) {
+            boolean accChanged = false;
+            for (Garment slot : AccessoryLoadout.SLOTS) {
+                ItemStack equipped = acc.get(slot);
+                if (equipped == null) continue;
+                if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)) {
+                    continue; // Matched Wedding Rings stay protected on death!
+                }
+                if (slot == Garment.BACK) {
+                    extraDrops.addAll(spillAllPocketItems(equipped, spilledUuids));
+                }
+                extraDrops.add(equipped);
+                acc.set(slot, null);
+                accChanged = true;
+            }
+            if (accChanged) {
+                CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+            }
+        }
+
         if (!extraDrops.isEmpty()) {
             event.getDrops().addAll(extraDrops);
         }
@@ -1091,7 +1603,6 @@ public class TailorManager extends Manager implements Listener {
                 return;
             }
 
-            // Determine incoming stack being placed into this pocket slot
             ItemStack incoming = switch (event.getClick()) {
                 case NUMBER_KEY -> event.getHotbarButton() >= 0
                         ? player.getInventory().getItem(event.getHotbarButton()) : null;
@@ -1113,7 +1624,6 @@ public class TailorManager extends Manager implements Listener {
             return;
         }
 
-        // Bottom player inventory shift-click -> route strictly into unlocked, non-frayed pocket slots
         if (raw >= top.getSize() && event.isShiftClick()) {
             event.setCancelled(true);
             ItemStack clicked = event.getCurrentItem();
@@ -1133,7 +1643,6 @@ public class TailorManager extends Manager implements Listener {
             int remaining = clicked.getAmount();
             int maxStack = clicked.getMaxStackSize();
 
-            // First merge into partial matching stacks
             for (int slot : targetSlots) {
                 if (remaining <= 0) break;
                 ItemStack cur = top.getItem(slot);
@@ -1143,7 +1652,6 @@ public class TailorManager extends Manager implements Listener {
                     remaining -= add;
                 }
             }
-            // Then fill empty pocket slots
             for (int slot : targetSlots) {
                 if (remaining <= 0) break;
                 ItemStack cur = top.getItem(slot);
@@ -1190,7 +1698,35 @@ public class TailorManager extends Manager implements Listener {
         }
     }
 
-    // ---- Thermal Damage Reduction, Non-Destructive Condition Drain & Armor Change ----
+    // ---- Tinted Lenses (Glare Shield), Thermal, Projectile & Non-Destructive Condition Drain ----
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlindnessEffect(EntityPotionEffectEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (event.getAction() != EntityPotionEffectEvent.Action.ADDED
+                && event.getAction() != EntityPotionEffectEvent.Action.CHANGED) {
+            return;
+        }
+        PotionEffect incoming = event.getNewEffect();
+        if (incoming == null || incoming.isInfinite()) return;
+        PotionEffectType type = incoming.getType();
+        if (!type.equals(PotionEffectType.BLINDNESS) && !type.equals(PotionEffectType.DARKNESS)) return;
+
+        Double reduction = glareShieldByPlayer.get(player.getUniqueId());
+        if (reduction == null || reduction <= 0.0 || !adjustingBlindness.add(player.getUniqueId())) return;
+        try {
+            int scaledDuration = Math.max(10, (int) Math.round(incoming.getDuration() * (1.0 - reduction)));
+            if (scaledDuration < incoming.getDuration()) {
+                event.setCancelled(true);
+                player.addPotionEffect(new PotionEffect(
+                        type, scaledDuration, incoming.getAmplifier(),
+                        incoming.isAmbient(), incoming.hasParticles(), incoming.hasIcon()
+                ));
+            }
+        } finally {
+            adjustingBlindness.remove(player.getUniqueId());
+        }
+    }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onThermalDamage(EntityDamageEvent event) {
@@ -1202,11 +1738,6 @@ public class TailorManager extends Manager implements Listener {
         }
     }
 
-    /**
-     * Applies projectile & explosion damage reduction from Kevlar Lining / Padded Soles against
-     * vanilla projectiles, WeaponMechanics guns, and explosions whenever CityArmory is not active
-     * (CityArmory reads {@code getActiveFit} directly through TacticalArmorBridge).
-     */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onProjectileAndBlastDamage(EntityDamageEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
@@ -1234,6 +1765,18 @@ public class TailorManager extends Manager implements Listener {
         long prev = lastWearTickMs.getOrDefault(player.getUniqueId(), 0L);
         if (now - prev < 500L) return;
         lastWearTickMs.put(player.getUniqueId(), now);
+
+        // Matched Wedding Ring aura grants zero clothing wear while within 20m of your spouse
+        if (isSpouseNearbyWithMatchedRing(player)) {
+            return;
+        }
+
+        // Diamond Setting reduces clothing Condition wear probability
+        Double careReduction = outfitCareByPlayer.get(player.getUniqueId());
+        if (careReduction != null && careReduction > 0.0
+                && ThreadLocalRandom.current().nextDouble() < careReduction) {
+            return;
+        }
 
         ItemStack[] armor = player.getInventory().getArmorContents();
         boolean dirtyArmor = false;
@@ -1275,12 +1818,23 @@ public class TailorManager extends Manager implements Listener {
                     || event.getSlotType() == PlayerArmorChangeEvent.SlotType.LEGS)) {
             player.closeInventory();
         }
-        Bukkit.getScheduler().runTask(plugin, () -> recalculatePlayerAttributes(player));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            recalculatePlayerAttributes(player);
+            if (CitySwag.getRiderRenderer() != null && event.getSlotType() == PlayerArmorChangeEvent.SlotType.CHEST) {
+                CitySwag.getRiderRenderer().refreshOwner(player);
+            }
+        });
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTask(plugin, () -> recalculatePlayerAttributes(event.getPlayer()));
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            recalculatePlayerAttributes(player);
+            if (CitySwag.getRiderRenderer() != null) {
+                CitySwag.getRiderRenderer().refreshOwner(player);
+            }
+        });
     }
 
     @EventHandler
@@ -1291,10 +1845,11 @@ public class TailorManager extends Manager implements Listener {
         }
         tailorSessions.remove(player.getUniqueId());
         lastWearTickMs.remove(player.getUniqueId());
+        adjustingBlindness.remove(player.getUniqueId());
         stripPlayerAttributes(player);
     }
 
-    // ---- Anti-Tamper Listeners (Cauldrons, Vanilla Dye Crafting, Anvils, Grindstones, Banner Loom) ----
+    // ---- Anti-Tamper Listeners ----
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCauldronWash(CauldronLevelChangeEvent event) {

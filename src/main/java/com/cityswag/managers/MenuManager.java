@@ -11,6 +11,8 @@ import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.VaultHook;
+import com.cityswag.jewelry.AccessoryLoadout;
+import com.cityswag.jewelry.Gemstone;
 import com.cityswag.mannequin.Mannequin;
 import com.cityswag.menus.SwagDialogs;
 import com.cityswag.menus.SwagGui;
@@ -48,10 +50,22 @@ import java.util.Locale;
  */
 public class MenuManager extends Manager implements Listener {
 
-    public record LocatedGarment(boolean worn, EquipmentSlot armorSlot, int storageIndex, String garmentUuid) {
+    public record LocatedGarment(
+            boolean worn,
+            EquipmentSlot armorSlot,
+            Garment accessorySlot,
+            int storageIndex,
+            String garmentUuid
+    ) {
         public ItemStack resolve(Player player) {
-            PlayerInventory inv = player.getInventory();
-            ItemStack stack = worn ? inv.getItem(armorSlot) : inv.getStorageContents()[storageIndex];
+            ItemStack stack;
+            if (accessorySlot != null) {
+                AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+                stack = acc == null ? null : acc.get(accessorySlot);
+            } else {
+                PlayerInventory inv = player.getInventory();
+                stack = worn ? inv.getItem(armorSlot) : inv.getStorageContents()[storageIndex];
+            }
             if (!GarmentItem.isGarment(stack)) return null;
             if (garmentUuid != null) {
                 String curUuid = GarmentItem.getGarmentUuid(stack);
@@ -61,6 +75,12 @@ public class MenuManager extends Manager implements Listener {
         }
 
         public void writeBack(Player player, ItemStack updated) {
+            if (accessorySlot != null) {
+                AccessoryLoadout acc = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+                acc.set(accessorySlot, updated);
+                CitySwag.getDatabaseManager().saveAccessoryLoadout(acc);
+                return;
+            }
             PlayerInventory inv = player.getInventory();
             if (worn) {
                 inv.setItem(armorSlot, updated);
@@ -174,14 +194,25 @@ public class MenuManager extends Manager implements Listener {
         }
 
         gui.set(canDesign ? 23 : 20, SwagGui.item(Material.BUNDLE,
-                "<aqua>Pockets",
+                "<aqua>Pockets & Bag",
                 "<gray>Open pockets on your worn",
-                "<gray>shirt and pants.",
+                "<gray>shirt, pants, and wearable bag.",
                 "<dark_gray>/swag pockets",
                 "",
                 "<yellow>Click to open"), e -> {
             clickSound(player);
             CitySwag.getTailorManager().openWornPockets(player);
+        });
+
+        gui.set(canDesign ? 22 : 21, SwagGui.item(Material.DIAMOND,
+                "<light_purple>Jewelry & Bags",
+                "<gray>Equip eyewear, chains, watches,",
+                "<gray>rings, pins, and wearable bags.",
+                "<dark_gray>/swag jewelry",
+                "",
+                "<yellow>Click to open"), e -> {
+            clickSound(player);
+            openAccessories(player);
         });
 
         gui.set(canDesign ? 25 : 24, SwagGui.item(Material.POTION,
@@ -279,28 +310,75 @@ public class MenuManager extends Manager implements Listener {
         gui.open(player);
     }
 
-    // ---- 2. Template Picker ----
+    // ---- 2. Template Picker (Clothes, Jewelry & Bags Tabs) ----
 
     public void openPresets(Player player) {
-        openPresets(player, () -> openAtelier(player), "Menu");
+        openPresets(player, Garment.Category.CLOTHING, () -> openAtelier(player), "Menu");
     }
 
     public void openPresets(Player player, Runnable onBack, String backLabel) {
+        openPresets(player, Garment.Category.CLOTHING, onBack, backLabel);
+    }
+
+    public void openPresets(Player player, Garment.Category activeTab, Runnable onBack, String backLabel) {
+        Garment.Category tab = activeTab == null ? Garment.Category.CLOTHING : activeTab;
         String title = Configuration.getGuis().getString("presets.title", "<dark_gray>Pick a Template");
         SwagGui gui = new SwagGui(6, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
-        Garment[] rows = {Garment.HAT, Garment.SHIRT, Garment.PANTS, Garment.BOOTS};
-        for (int r = 0; r < rows.length; r++) {
-            Garment g = rows[r];
-            int rowBase = (r + 1) * 9;
-            gui.set(rowBase + 1, SwagGui.item(Material.NAME_TAG, "<gold>" + g.title() + "s",
+        // Top Bar Category Tabs (Slots 2, 4, 6)
+        gui.set(2, SwagGui.withGlint(SwagGui.leatherItem(Material.LEATHER_CHESTPLATE, 0x3B82F6,
+                (tab == Garment.Category.CLOTHING ? "<gold>" : "<white>") + "Clothes",
+                "<gray>Hats, Shirts, Pants & Boots",
+                "",
+                tab == Garment.Category.CLOTHING ? "<green>Selected" : "<yellow>Click to view"),
+                tab == Garment.Category.CLOTHING), e -> {
+            clickSound(player);
+            openPresets(player, Garment.Category.CLOTHING, onBack, backLabel);
+        });
+
+        gui.set(4, SwagGui.withGlint(SwagGui.item(Material.DIAMOND,
+                (tab == Garment.Category.JEWELRY ? "<light_purple>" : "<white>") + "Jewelry",
+                "<gray>Eyewear, Chains, Watches, Rings & Pins",
+                "<dark_gray>16x16 pixel canvas",
+                "",
+                tab == Garment.Category.JEWELRY ? "<green>Selected" : "<yellow>Click to view"),
+                tab == Garment.Category.JEWELRY), e -> {
+            clickSound(player);
+            openPresets(player, Garment.Category.JEWELRY, onBack, backLabel);
+        });
+
+        gui.set(6, SwagGui.withGlint(SwagGui.item(Material.BUNDLE,
+                (tab == Garment.Category.BAG ? "<gold>" : "<white>") + "Wearable Bags",
+                "<gray>Backpacks, Duffel Bags & Briefcases",
+                "<dark_gray>16x16 pixel canvas (6/9/18 slots)",
+                "",
+                tab == Garment.Category.BAG ? "<green>Selected" : "<yellow>Click to view"),
+                tab == Garment.Category.BAG), e -> {
+            clickSound(player);
+            openPresets(player, Garment.Category.BAG, onBack, backLabel);
+        });
+
+        List<Garment> rows = switch (tab) {
+            case CLOTHING -> Garment.clothingValues();
+            case JEWELRY -> Garment.jewelryValues();
+            case BAG -> Garment.bagValues();
+        };
+
+        for (int r = 0; r < rows.size() && r < 5; r++) {
+            Garment g = rows.get(r);
+            int rowBase = (tab == Garment.Category.BAG) ? 18 : (r + 1) * 9;
+            int labelCol = (rowBase == 45) ? 46 : rowBase + 1;
+            int firstPresetCol = (rowBase == 45) ? 48 : rowBase + 3;
+            int maxPresetsInRow = (rowBase == 45) ? 4 : 5;
+
+            gui.set(labelCol, SwagGui.item(Material.NAME_TAG, "<gold>" + g.title(),
                     "<gray>Pick a template on the right."), null);
 
             List<Preset> presets = Preset.forGarment(g);
-            for (int i = 0; i < presets.size() && i < 5; i++) {
+            for (int i = 0; i < presets.size() && i < maxPresetsInRow; i++) {
                 Preset preset = presets.get(i);
-                gui.set(rowBase + 3 + i, SwagGui.leatherItem(
+                gui.set(firstPresetCol + i, SwagGui.leatherItem(
                         g.leatherMaterial,
                         preset.iconRgb(),
                         "<white>" + preset.title(),
@@ -717,9 +795,8 @@ public class MenuManager extends Manager implements Listener {
                     ? "<red>Sold out"
                     : "<yellow>Click to craft");
 
-            gui.set(i, SwagGui.leatherItem(
-                    design.getType().leatherMaterial,
-                    design.getDominantRgb(),
+            gui.set(i, SwagGui.designItem(
+                    design,
                     "<white>" + Text.escape(design.getName()),
                     lore
             ), e -> {
@@ -762,6 +839,7 @@ public class MenuManager extends Manager implements Listener {
     public void openTailorBench(Player player, TailorSession session) {
         TailorManager tm = CitySwag.getTailorManager();
         Design design = session.getDesign();
+        Garment slot = design.getType();
         QualityTier tier = session.getTier();
 
         String rawTitle = Configuration.getGuis().getString("tailor-bench.title", "<dark_gray>Tailor: %name%")
@@ -774,63 +852,113 @@ public class MenuManager extends Manager implements Listener {
         int patUses = patSlot >= 0 ? GarmentItem.getPatternUses(player.getInventory().getStorageContents()[patSlot]) : 0;
 
         int nextEdition = design.getMintedCount() + 1;
-        String nextEdLabel = design.isLimitedEdition()
-                ? ("#" + nextEdition + "/" + design.getMaxEditions())
-                : ("#" + nextEdition);
+        String nextEdLabel = session.isWeddingRingMode()
+                ? "Matched Pair (2x)"
+                : (design.isLimitedEdition()
+                    ? ("#" + nextEdition + "/" + design.getMaxEditions())
+                    : ("#" + nextEdition));
+
+        String tierDisplay = slot.isJewelry()
+                ? (tier.colorTag() + GarmentItem.metalTierLabel(tier) + " <dark_gray>(" + tier.qualityScore() + ")")
+                : tier.badge(tier.qualityScore());
 
         List<String> previewLore = new ArrayList<>();
         previewLore.add("<gold>" + Text.escape(design.getBrandName()) + " <dark_gray>/ <aqua>" + Text.escape(design.getCollection()));
-        previewLore.add("<gray>Edition: <white>" + nextEdLabel);
-        previewLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
+        previewLore.add("<gray>Slot: <white>" + slot.title() + " <dark_gray>| <gray>Edition: <white>" + nextEdLabel);
+        previewLore.add("<gray>" + (slot.isJewelry() ? "Metal: " : "Quality: ") + tierDisplay);
         if (!direct) {
             previewLore.add(patSlot >= 0
                     ? "<gold>Pattern: " + patUses + " uses left"
                     : "<red>No pattern left");
         }
-        if (!session.getSelectedInfusions().isEmpty()) {
+        if (slot.isClothing() && !session.getSelectedInfusions().isEmpty()) {
             previewLore.add("");
             for (String infId : session.getSelectedInfusions()) {
                 Infusion inf = tm.getInfusions().get(infId);
                 if (inf != null) previewLore.add(inf.badgeLine(tier, 0));
             }
+        } else if (slot.isBag()) {
+            previewLore.add("");
+            previewLore.add("<aqua>- Bag Storage <gray>(" + GarmentItem.getBagCapacityForTier(tier) + " slots)");
+        } else if (slot.isJewelry()) {
+            if (session.getSelectedGemstoneId() != null) {
+                Gemstone g = tm.getGemstones().get(session.getSelectedGemstoneId());
+                if (g != null) {
+                    previewLore.add("");
+                    previewLore.add(g.badgeLine(tier));
+                }
+            }
+            if (session.isWeddingRingMode()) {
+                previewLore.add("<gold>- Wedding Pair: <white>"
+                        + Text.escape(session.getWeddingPartnerAName() + " & " + session.getWeddingPartnerBName()));
+            }
+            if (session.hasEngraving()) {
+                previewLore.add("<yellow>\"<white>" + Text.escape(session.getEngravingText()) + "<yellow>\"");
+            }
         }
 
-        gui.set(10, SwagGui.leatherItem(
-                design.getType().leatherMaterial,
-                design.getDominantRgb(),
+        gui.set(10, SwagGui.designItem(
+                design,
                 "<white>" + Text.escape(design.getName()),
                 previewLore
         ), null);
 
-        // Slot 12: Quality Tier
-        List<NexoHook.IngredientSpec> fabricOpts = tier.fabricOptions(tm.slotFabricCount(design.getType()));
-        NexoHook.IngredientSpec activeFabric = tm.selectedFabricSpec(design, tier, session.getFabricOptionIndex());
-        List<String> tierLore = new ArrayList<>();
-        tierLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
-        tierLore.add("<gray>Durability: <white>" + tier.maxConditionHits() + " hits");
-        tierLore.add("<gray>Fabric: <white>" + activeFabric.amount() + "x " + activeFabric.displayName());
-        if (!tier.extraIngredients().isEmpty()) {
-            String extras = String.join(", ", tier.extraIngredients().stream()
-                    .map(s -> s.amount() + "x " + s.displayName()).toList());
-            tierLore.add("<gray>Extra: <white>" + extras);
-        }
-        tierLore.add("");
-        tierLore.add("<yellow>Left-Click <gray>to change quality");
-        if (fabricOpts.size() > 1) {
-            tierLore.add("<yellow>Right-Click <gray>to switch fabric");
-        }
-
-        gui.set(12, SwagGui.item(activeFabric.iconMaterial(),
-                tier.colorTag() + "Quality: " + tier.displayName(),
-                tierLore), event -> {
-            clickSound(player);
-            if (event.getClick() == ClickType.RIGHT && fabricOpts.size() > 1) {
-                session.setFabricOptionIndex(session.getFabricOptionIndex() + 1);
-            } else {
-                session.cycleTier();
+        // Slot 12: Quality / Metal Tier
+        if (slot.isJewelry()) {
+            List<NexoHook.IngredientSpec> metalReqs = tm.metalTierIngredients(tier);
+            Material metalIcon = switch (tier) {
+                case STANDARD -> Material.IRON_INGOT;
+                case REFINED -> Material.GOLD_INGOT;
+                case PRIME -> Material.GOLD_BLOCK;
+            };
+            List<String> metalLore = new ArrayList<>();
+            metalLore.add("<gray>Metal: " + tierDisplay);
+            for (NexoHook.IngredientSpec sp : metalReqs) {
+                metalLore.add("<gray>Base: <white>" + sp.amount() + "x " + Text.escape(sp.displayName()));
             }
-            openTailorBench(player, session);
-        });
+            metalLore.add("");
+            metalLore.add("<yellow>Click <gray>to switch metal tier");
+
+            gui.set(12, SwagGui.item(metalIcon,
+                    tier.colorTag() + "Metal: " + GarmentItem.metalTierLabel(tier),
+                    metalLore), event -> {
+                clickSound(player);
+                session.cycleTier();
+                openTailorBench(player, session);
+            });
+        } else {
+            List<NexoHook.IngredientSpec> fabricOpts = tier.fabricOptions(tm.slotFabricCount(slot));
+            NexoHook.IngredientSpec activeFabric = tm.selectedFabricSpec(design, tier, session.getFabricOptionIndex());
+            List<String> tierLore = new ArrayList<>();
+            tierLore.add("<gray>Quality: " + tier.badge(tier.qualityScore()));
+            tierLore.add("<gray>Durability: <white>" + tier.maxConditionHits() + " hits");
+            if (slot.isBag()) {
+                tierLore.add("<gray>Bag Storage: <aqua>" + GarmentItem.getBagCapacityForTier(tier) + " slots");
+            }
+            tierLore.add("<gray>Fabric: <white>" + activeFabric.amount() + "x " + activeFabric.displayName());
+            if (!tier.extraIngredients().isEmpty()) {
+                String extras = String.join(", ", tier.extraIngredients().stream()
+                        .map(s -> s.amount() + "x " + s.displayName()).toList());
+                tierLore.add("<gray>Extra: <white>" + extras);
+            }
+            tierLore.add("");
+            tierLore.add("<yellow>Left-Click <gray>to change quality");
+            if (fabricOpts.size() > 1) {
+                tierLore.add("<yellow>Right-Click <gray>to switch fabric");
+            }
+
+            gui.set(12, SwagGui.item(activeFabric.iconMaterial(),
+                    tier.colorTag() + "Quality: " + tier.displayName(),
+                    tierLore), event -> {
+                clickSound(player);
+                if (event.getClick() == ClickType.RIGHT && fabricOpts.size() > 1) {
+                    session.setFabricOptionIndex(session.getFabricOptionIndex() + 1);
+                } else {
+                    session.cycleTier();
+                }
+                openTailorBench(player, session);
+            });
+        }
 
         // Slot 14: Material Checklist
         List<NexoHook.IngredientSpec> required = tm.computeTailorIngredients(session);
@@ -842,8 +970,9 @@ public class MenuManager extends Manager implements Listener {
             reqLore.add((ok ? "<green>" : "<red>") + have + "/" + spec.amount()
                     + " <white>" + Text.escape(spec.displayName()));
         }
-        if (tier.fee() > 0) {
-            reqLore.add("<gray>Cost: <gold>" + VaultHook.format(tier.fee()));
+        double fee = tm.sessionCraftFee(session);
+        if (fee > 0) {
+            reqLore.add("<gray>Cost: <gold>" + VaultHook.format(fee));
         }
 
         gui.set(14, SwagGui.item(Material.CRAFTING_TABLE,
@@ -852,56 +981,154 @@ public class MenuManager extends Manager implements Listener {
 
         // Slot 16: Craft Button
         boolean authOk = direct || patSlot >= 0;
-        boolean canCraft = authOk && !design.isSoldOut() && missing.isEmpty();
+        int copiesNeeded = session.isWeddingRingMode() ? 2 : 1;
+        boolean soldOut = design.isSoldOut()
+                || (design.isLimitedEdition() && design.getMintedCount() + copiesNeeded > design.getMaxEditions());
+        boolean canCraft = authOk && !soldOut && missing.isEmpty();
         List<String> craftLore = new ArrayList<>(reqLore);
         craftLore.add("");
-        if (design.isSoldOut()) {
+        if (soldOut) {
             craftLore.add("<red>Sold out");
         } else if (!authOk) {
             craftLore.add("<red>No pattern uses left");
         } else if (!missing.isEmpty()) {
             craftLore.add("<red>Missing materials");
         } else {
-            craftLore.add("<green>Click to craft");
+            craftLore.add(session.isWeddingRingMode()
+                    ? "<green>Click to craft matched pair (2 rings)"
+                    : "<green>Click to craft");
         }
 
         gui.set(16, SwagGui.item(canCraft ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK,
-                canCraft ? "<green>Craft Item" : "<red>Missing Materials",
+                canCraft ? (session.isWeddingRingMode() ? "<green>Craft Ring Pair" : "<green>Craft Item")
+                        : "<red>Missing Materials",
                 craftLore), e -> {
             if (tm.tailorGarment(player, session)) {
                 openTailorBench(player, session);
             }
         });
 
-        // Row 3 (Slots 28..34): Optional Upgrades
-        int maxInf = tm.getMaxInfusionsPerGarment();
-        List<Infusion> compatible = tm.getCompatibleInfusions(design.getType());
-        int[] infSlots = {28, 29, 30, 31, 32, 33, 34};
-        for (int i = 0; i < compatible.size() && i < infSlots.length; i++) {
-            Infusion inf = compatible.get(i);
-            boolean chosen = session.getSelectedInfusions().contains(inf.getId());
-            List<String> infLore = new ArrayList<>();
-            infLore.add("<gray>" + Text.escape(inf.describeForTier(tier)));
-            infLore.add("");
-            for (NexoHook.IngredientSpec sp : inf.getIngredients()) {
-                int have = NexoHook.countInStorage(player, sp);
-                infLore.add((have >= sp.amount() ? "<green>" : "<gray>")
-                        + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
-            }
-            infLore.add("");
-            infLore.add(chosen
-                    ? "<green>Selected (" + session.getSelectedInfusions().size() + "/" + maxInf + ") - click to remove"
-                    : "<yellow>Click to add (max " + maxInf + ")");
+        // Row 3 (Slots 28..34): Category-Specific Upgrades / Gemstone Settings / Bag Info
+        if (slot.isClothing()) {
+            int maxInf = tm.getMaxInfusionsPerGarment();
+            List<Infusion> compatible = tm.getCompatibleInfusions(slot);
+            int[] infSlots = {28, 29, 30, 31, 32, 33, 34};
+            for (int i = 0; i < compatible.size() && i < infSlots.length; i++) {
+                Infusion inf = compatible.get(i);
+                boolean chosen = session.getSelectedInfusions().contains(inf.getId());
+                List<String> infLore = new ArrayList<>();
+                infLore.add("<gray>" + Text.escape(inf.describeForTier(tier)));
+                infLore.add("");
+                for (NexoHook.IngredientSpec sp : inf.getIngredients()) {
+                    int have = NexoHook.countInStorage(player, sp);
+                    infLore.add((have >= sp.amount() ? "<green>" : "<gray>")
+                            + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
+                }
+                infLore.add("");
+                infLore.add(chosen
+                        ? "<green>Selected (" + session.getSelectedInfusions().size() + "/" + maxInf + ") - click to remove"
+                        : "<yellow>Click to add (max " + maxInf + ")");
 
-            gui.set(infSlots[i], SwagGui.withGlint(SwagGui.item(
-                    inf.getIcon(),
-                    (chosen ? "<aqua>" : "<white>") + Text.escape(inf.getName()),
-                    infLore
-            ), chosen), e -> {
+                gui.set(infSlots[i], SwagGui.withGlint(SwagGui.item(
+                        inf.getIcon(),
+                        (chosen ? "<aqua>" : "<white>") + Text.escape(inf.getName()),
+                        infLore
+                ), chosen), e -> {
+                    clickSound(player);
+                    session.toggleInfusion(inf.getId(), maxInf);
+                    openTailorBench(player, session);
+                });
+            }
+        } else if (slot.isBag()) {
+            int cap = GarmentItem.getBagCapacityForTier(tier);
+            gui.set(31, SwagGui.item(Material.BUNDLE,
+                    "<gold>Wearable Bag Storage: <aqua>" + cap + " Slots",
+                    "<gray>Equip in <white>/swag jewelry</white> and open",
+                    "<gray>anytime via <white>/swag pockets</white> or <white>/swag bag</white>.",
+                    "",
+                    "<gray>Standard: <white>6 slots <dark_gray>| <gray>Refined: <aqua>9 slots <dark_gray>| <gray>Prime: <gold>18 slots"), null);
+        } else if (slot.isJewelry()) {
+            List<Gemstone> gems = tm.getCompatibleGemstones(slot);
+            int[] gemSlots = {28, 29, 30, 31, 32};
+            for (int i = 0; i < gems.size() && i < gemSlots.length; i++) {
+                Gemstone gem = gems.get(i);
+                boolean chosen = gem.getId().equalsIgnoreCase(session.getSelectedGemstoneId());
+                List<String> gemLore = new ArrayList<>();
+                gemLore.add("<gray>" + Text.escape(gem.describeForTier(tier)));
+                gemLore.add("");
+                for (NexoHook.IngredientSpec sp : gem.getIngredients()) {
+                    int have = NexoHook.countInStorage(player, sp);
+                    gemLore.add((have >= sp.amount() ? "<green>" : "<gray>")
+                            + have + "/" + sp.amount() + " <white>" + Text.escape(sp.displayName()));
+                }
+                gemLore.add("");
+                gemLore.add(chosen
+                        ? "<green>Selected (1 max) - click to remove"
+                        : "<yellow>Click to set gemstone (1 max)");
+
+                gui.set(gemSlots[i], SwagGui.withGlint(SwagGui.item(
+                        gem.getIcon(),
+                        (chosen ? "<light_purple>" : "<white>") + Text.escape(gem.getName()),
+                        gemLore
+                ), chosen), e -> {
+                    clickSound(player);
+                    session.toggleGemstone(gem.getId());
+                    openTailorBench(player, session);
+                });
+            }
+
+            // Slot 33: Optional Custom Engraving (Hand-crafted at Loom only)
+            boolean hasEng = session.hasEngraving();
+            gui.set(33, SwagGui.withGlint(SwagGui.item(Material.NAME_TAG,
+                    hasEng ? "<gold>Engraving Set" : "<yellow>Add Engraving",
+                    hasEng
+                            ? List.of("<yellow>\"<white>" + Text.escape(session.getEngravingText()) + "<yellow>\"",
+                                      "<dark_gray>Hand-crafted only (unique item).",
+                                      "",
+                                      "<yellow>Left-Click <gray>to edit",
+                                      "<red>Right-Click <gray>to clear")
+                            : List.of("<gray>Add a custom 1-line inscription",
+                                      "<gray>to this jewelry piece.",
+                                      "",
+                                      "<yellow>Click to set engraving")
+            ), hasEng), event -> {
                 clickSound(player);
-                session.toggleInfusion(inf.getId(), maxInf);
-                openTailorBench(player, session);
+                if (event.getClick() == ClickType.RIGHT && hasEng) {
+                    session.setEngravingText(null);
+                    openTailorBench(player, session);
+                } else {
+                    SwagDialogs.openJewelryEngraving(player, session, null);
+                }
             });
+
+            // Slot 34: Matched Wedding Ring Pair (FINGER slot only)
+            if (slot == Garment.FINGER) {
+                boolean wed = session.isWeddingRingMode();
+                gui.set(34, SwagGui.withGlint(SwagGui.item(Material.TOTEM_OF_UNDYING,
+                        wed ? "<gold>Wedding Ring Pair: Active" : "<gold>Craft Wedding Ring Pair",
+                        wed
+                                ? List.of("<gray>Partners: <white>"
+                                                + Text.escape(session.getWeddingPartnerAName() + " & " + session.getWeddingPartnerBName()),
+                                          "<gray>Crafts 2 matched bands at once.",
+                                          "<gray>Protected on death & prevents clothing",
+                                          "<gray>wear within 20 blocks of your spouse.",
+                                          "",
+                                          "<yellow>Left-Click <gray>to change partners",
+                                          "<red>Right-Click <gray>for single ring")
+                                : List.of("<gray>Craft 2 matched wedding bands for",
+                                          "<gray>married partners on the server.",
+                                          "",
+                                          "<yellow>Click to choose partners")
+                ), wed), event -> {
+                    clickSound(player);
+                    if (event.getClick() == ClickType.RIGHT && wed) {
+                        session.clearWeddingRingMode();
+                        openTailorBench(player, session);
+                    } else {
+                        SwagDialogs.openWeddingRingSetup(player, session, null);
+                    }
+                });
+            }
         }
 
         // Bottom Bar
@@ -959,13 +1186,22 @@ public class MenuManager extends Manager implements Listener {
         for (EquipmentSlot eq : armorOrder) {
             ItemStack piece = inv.getItem(eq);
             if (GarmentItem.isGarment(piece)) {
-                out.add(new LocatedGarment(true, eq, -1, GarmentItem.getGarmentUuid(piece)));
+                out.add(new LocatedGarment(true, eq, null, -1, GarmentItem.getGarmentUuid(piece)));
+            }
+        }
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(player.getUniqueId());
+        if (acc != null) {
+            for (Garment accSlot : AccessoryLoadout.SLOTS) {
+                ItemStack piece = acc.get(accSlot);
+                if (GarmentItem.isGarment(piece)) {
+                    out.add(new LocatedGarment(true, null, accSlot, -1, GarmentItem.getGarmentUuid(piece)));
+                }
             }
         }
         ItemStack[] storage = inv.getStorageContents();
         for (int i = 0; i < storage.length; i++) {
             if (GarmentItem.isGarment(storage[i])) {
-                out.add(new LocatedGarment(false, null, i, GarmentItem.getGarmentUuid(storage[i])));
+                out.add(new LocatedGarment(false, null, null, i, GarmentItem.getGarmentUuid(storage[i])));
             }
         }
         return out;
@@ -982,7 +1218,8 @@ public class MenuManager extends Manager implements Listener {
         List<LocatedGarment> eligible = findPlayerGarments(player).stream()
                 .filter(loc -> {
                     ItemStack st = loc.resolve(player);
-                    return st != null && GarmentItem.getInfusionIds(st).size() < maxInf;
+                    return st != null && GarmentItem.isClothingItem(st)
+                            && GarmentItem.getInfusionIds(st).size() < maxInf;
                 })
                 .toList();
 
@@ -1241,9 +1478,8 @@ public class MenuManager extends Manager implements Listener {
                 lore.add("<green>Shift + Left-Click <gray>to spawn copy");
             }
 
-            gui.set(i, SwagGui.withGlint(SwagGui.leatherItem(
-                    design.getType().leatherMaterial,
-                    design.getDominantRgb(),
+            gui.set(i, SwagGui.withGlint(SwagGui.designItem(
+                    design,
                     "<white>" + Text.escape(design.getName()),
                     lore
             ), voted), event -> {
@@ -1388,9 +1624,8 @@ public class MenuManager extends Manager implements Listener {
                         .replace("%id%", design.getId()));
             }
 
-            gui.set(i, SwagGui.leatherItem(
-                    design.getType().leatherMaterial,
-                    design.getDominantRgb(),
+            gui.set(i, SwagGui.designItem(
+                    design,
                     "<white>" + Text.escape(design.getName()),
                     lore
             ), event -> {
@@ -1681,37 +1916,20 @@ public class MenuManager extends Manager implements Listener {
         if (viewer == null || target == null) return;
         String rawTitle = Configuration.getGuis().getString("inspect.title", "<dark_gray>Outfit: %player%")
                 .replace("%player%", target.getName());
-        SwagGui gui = new SwagGui(4, Text.mini(rawTitle));
+        SwagGui gui = new SwagGui(5, Text.mini(rawTitle));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
         PlayerInventory tInv = target.getInventory();
         EquipmentSlot[] eqOrder = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
         String[] labels = {"Hat", "Shirt", "Pants", "Boots"};
         int[] cardSlots = {10, 12, 14, 16};
-        int wornSwagCount = 0;
+        int wornClothesCount = 0;
 
         for (int i = 0; i < eqOrder.length; i++) {
             ItemStack piece = tInv.getItem(eqOrder[i]);
             if (GarmentItem.isGarment(piece)) {
-                wornSwagCount++;
-                String brand = GarmentItem.getBrandName(piece);
-                Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(piece));
-                if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
-                    CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(viewer);
-                }
-                ItemStack card = piece.clone();
-                var meta = card.getItemMeta();
-                List<net.kyori.adventure.text.Component> lore = meta.lore() != null
-                        ? new ArrayList<>(meta.lore()) : new ArrayList<>();
-                lore.add(net.kyori.adventure.text.Component.empty());
-                lore.add(Text.mini("<yellow>Click <gray>to view <gold>" + Text.escape(brand) + "</gold> in Lookbook"));
-                meta.lore(lore);
-                card.setItemMeta(meta);
-
-                gui.set(cardSlots[i], card, e -> {
-                    clickSound(viewer);
-                    openLookbook(viewer, brand, false, 0);
-                });
+                wornClothesCount++;
+                placeInspectCard(viewer, gui, cardSlots[i], piece);
             } else {
                 gui.set(cardSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
                         "<dark_gray>" + labels[i] + ": None",
@@ -1719,33 +1937,196 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
-        boolean hasSynergy = CitySwag.getTailorManager().hasCollectionSynergy(target);
-        if (hasSynergy) {
-            ItemStack ref = tInv.getHelmet();
-            String brand = GarmentItem.getBrandName(ref);
-            String coll = GarmentItem.getCollection(ref);
+        AccessoryLoadout acc = CitySwag.getDatabaseManager().peekAccessoryLoadout(target.getUniqueId());
+        int[] accCardSlots = {28, 29, 30, 32, 33, 34};
+        int wornAccCount = 0;
+        for (int j = 0; j < AccessoryLoadout.SLOTS.size(); j++) {
+            Garment slot = AccessoryLoadout.SLOTS.get(j);
+            ItemStack piece = acc != null ? acc.get(slot) : null;
+            if (GarmentItem.isGarment(piece)) {
+                wornAccCount++;
+                placeInspectCard(viewer, gui, accCardSlots[j], piece);
+            } else {
+                gui.set(accCardSlots[j], SwagGui.item(Material.GRAY_STAINED_GLASS_PANE,
+                        "<dark_gray>" + slot.title() + ": None",
+                        "<gray>No custom " + slot.title().toLowerCase(Locale.ROOT) + " equipped."), null);
+            }
+        }
+
+        TailorManager.SetBonusSnapshot setBonus = CitySwag.getTailorManager().getSetBonusSnapshot(target);
+        if (setBonus.active()) {
+            String bonusTitle = setBonus.bonusPercent() >= 15
+                    ? "<gold>5-Piece Brand Set Bonus Active"
+                    : "<gold>4-Piece Brand Set Bonus Active";
             gui.set(22, SwagGui.withGlint(SwagGui.item(Material.NETHER_STAR,
-                    "<gold>4-Piece Set Bonus Active",
-                    "<gray>Brand: <gold>" + Text.escape(brand),
-                    "<gray>Collection: <aqua>" + Text.escape(coll),
-                    "<green>+10% active upgrade stats"), true), null);
+                    bonusTitle,
+                    "<gray>Brand: <gold>" + Text.escape(setBonus.brand()),
+                    "<gray>Collection: <aqua>" + Text.escape(setBonus.collection()),
+                    "<green>+" + setBonus.bonusPercent() + "% active upgrade & gemstone stats"), true), null);
         } else {
             gui.set(22, SwagGui.item(Material.NAME_TAG,
                     "<white>" + Text.escape(target.getName()) + "'s Outfit",
-                    "<gray>Wearing <white>" + wornSwagCount + "/4</white> custom clothing pieces."), null);
+                    "<gray>Clothes: <white>" + wornClothesCount + "/4 <dark_gray>| <gray>Jewelry & Bag: <light_purple>"
+                            + wornAccCount + "/6"), null);
         }
 
-        gui.set(27, SwagGui.item(Material.BOOK, "<green>Open Lookbook"), e -> {
+        gui.set(36, SwagGui.item(Material.BOOK, "<green>Open Lookbook"), e -> {
             clickSound(viewer);
             openLookbook(viewer, null, false, 0);
         });
 
-        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+        gui.set(44, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(viewer);
             viewer.closeInventory();
         });
 
         gui.open(viewer);
+    }
+
+    private void placeInspectCard(Player viewer, SwagGui gui, int slotIdx, ItemStack piece) {
+        String brand = GarmentItem.getBrandName(piece);
+        Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(piece));
+        if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
+            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(viewer);
+        }
+        ItemStack card = piece.clone();
+        var meta = card.getItemMeta();
+        List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+        lore.add(net.kyori.adventure.text.Component.empty());
+        lore.add(Text.mini("<yellow>Click <gray>to view <gold>" + Text.escape(brand) + "</gold> in Lookbook"));
+        meta.lore(lore);
+        card.setItemMeta(meta);
+
+        gui.set(slotIdx, card, e -> {
+            clickSound(viewer);
+            openLookbook(viewer, brand, false, 0);
+        });
+    }
+
+    // ---- 12b. Custom Jewelry & Wearable Bags Loadout (/swag jewelry) ----
+
+    public void openAccessories(Player player) {
+        TailorManager tm = CitySwag.getTailorManager();
+        if (tm.isRestrictedByPolice(player)) {
+            Text.send(player, "pockets-cuffed");
+            return;
+        }
+        String title = Configuration.getGuis().getString("accessories.title", "<dark_gray>Jewelry & Bags");
+        SwagGui gui = new SwagGui(5, Text.mini(title));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        AccessoryLoadout loadout = CitySwag.getDatabaseManager().getOrCreateAccessoryLoadout(player.getUniqueId());
+        int maxVis = CitySwag.getRiderRenderer() != null ? CitySwag.getRiderRenderer().getMaxVisiblePerPlayer() : 3;
+
+        gui.set(4, SwagGui.item(Material.DIAMOND,
+                "<light_purple>Equipped Jewelry & Bag",
+                "<gray>Click any custom jewelry piece or bag",
+                "<gray>in your inventory below to equip it.",
+                "<gray>Toggle up to <white>" + maxVis + "</white> slots to render in 3D."), null);
+
+        int[] itemSlots = {10, 11, 12, 14, 15, 16};
+        int[] toggleSlots = {19, 20, 21, 23, 24, 25};
+        Material[] emptyIcons = {
+                Material.SPYGLASS, Material.GOLD_INGOT, Material.BUNDLE,
+                Material.CLOCK, Material.GOLD_NUGGET, Material.IRON_NUGGET
+        };
+
+        for (int i = 0; i < AccessoryLoadout.SLOTS.size(); i++) {
+            Garment slot = AccessoryLoadout.SLOTS.get(i);
+            ItemStack equipped = loadout.get(slot);
+
+            if (GarmentItem.isGarment(equipped)) {
+                ItemStack card = equipped.clone();
+                var meta = card.getItemMeta();
+                List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                        ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                lore.add(net.kyori.adventure.text.Component.empty());
+                lore.add(Text.mini("<yellow>Left-Click <gray>to unequip"));
+                if (slot == Garment.BACK) {
+                    lore.add(Text.mini("<aqua>Right-Click <gray>to open bag storage"));
+                } else if (slot == Garment.WRIST && "precision_movement".equals(GarmentItem.getGemstoneId(equipped))) {
+                    lore.add(Text.mini("<gold>Right-Click <gray>to check watch time ("
+                            + TailorManager.formatWorldClock(player.getWorld()) + ")"));
+                }
+                meta.lore(lore);
+                card.setItemMeta(meta);
+
+                gui.set(itemSlots[i], card, e -> {
+                    if (e.getClick() == ClickType.RIGHT && slot == Garment.BACK) {
+                        clickSound(player);
+                        tm.openWornPockets(player);
+                    } else if (e.getClick() == ClickType.RIGHT
+                            && slot == Garment.WRIST
+                            && "precision_movement".equals(GarmentItem.getGemstoneId(equipped))) {
+                        clickSound(player);
+                        Text.send(player, "watch-time-check", "%time%", TailorManager.formatWorldClock(player.getWorld()));
+                    } else if (tm.unequipAccessoryToPlayer(player, slot)) {
+                        openAccessories(player);
+                    }
+                });
+            } else {
+                gui.set(itemSlots[i], SwagGui.item(emptyIcons[i],
+                        "<gray>" + slot.title() + " Slot: Empty",
+                        "<gray>Click a custom <white>" + slot.title().toLowerCase(Locale.ROOT) + "</white> in",
+                        "<gray>your inventory below to equip it."), null);
+            }
+
+            if (slot.supports3dRider) {
+                boolean vis = loadout.isVisible3d(slot);
+                gui.set(toggleSlots[i], SwagGui.item(
+                        vis ? Material.LIME_DYE : Material.GRAY_DYE,
+                        vis ? ("<green>3D Visible: " + slot.title()) : ("<gray>3D Hidden: " + slot.title()),
+                        "<gray>All equipped perks stay active",
+                        "<gray>even while 3D rendering is hidden.",
+                        "<dark_gray>Max " + maxVis + " visible 3D pieces at once.",
+                        "",
+                        vis ? "<yellow>Click to hide 3D model" : "<yellow>Click to show in 3D"
+                ), e -> {
+                    clickSound(player);
+                    tm.toggleAccessory3dVisible(player, slot);
+                    openAccessories(player);
+                });
+            } else if (slot == Garment.FINGER && GarmentItem.isWeddingRing(equipped)
+                    && tm.isSpouseNearbyWithMatchedRing(player)) {
+                gui.set(toggleSlots[i], SwagGui.withGlint(SwagGui.item(Material.GOLDEN_APPLE,
+                        "<gold>Spouse Nearby Aura Active",
+                        "<gray>Your clothing does not lose Condition",
+                        "<gray>while within 20 blocks of your partner."), true), null);
+            } else {
+                gui.set(toggleSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                        "<dark_gray>" + slot.title() + " Display",
+                        "<gray>Active perks & shown in <white>/swag inspect</white>."), null);
+            }
+        }
+
+        gui.set(36, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
+        gui.set(40, SwagGui.item(Material.BUNDLE, "<aqua>Open Pockets & Bag",
+                "<gray>Access storage on your worn",
+                "<gray>shirt, pants, and wearable bag."), e -> {
+            clickSound(player);
+            tm.openWornPockets(player);
+        });
+
+        gui.set(44, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.setBottomClickHandler(e -> {
+            int storageSlot = e.getSlot();
+            if (storageSlot >= 0 && storageSlot < 36) {
+                if (tm.equipAccessoryFromStorage(player, storageSlot)) {
+                    openAccessories(player);
+                }
+            }
+        });
+
+        gui.open(player);
     }
 
     // ---- 13. Wardrobe Closet (/swag closet) ----

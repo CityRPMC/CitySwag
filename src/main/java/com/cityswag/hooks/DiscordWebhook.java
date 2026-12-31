@@ -54,7 +54,7 @@ public final class DiscordWebhook {
                 String json = "{"
                         + "\"username\":\"" + esc(username) + "\","
                         + "\"embeds\":[{"
-                        + "\"title\":\"New Clothing Design: " + esc(design.getName()) + "\","
+                        + "\"title\":\"New CitySwag Design: " + esc(design.getName()) + "\","
                         + "\"color\":" + (design.getDominantRgb() & 0xFFFFFF) + ","
                         + "\"fields\":["
                         + "{\"name\":\"Designer\",\"value\":\"" + esc(design.getDesignerName()) + "\\n`" + design.getDesignerUuid() + "`\",\"inline\":true},"
@@ -100,15 +100,28 @@ public final class DiscordWebhook {
         drawPreviewCharacter(card, 14, 16, 4, false, slot, pixels64x32, skin64);
         drawPreviewCharacter(card, 96, 16, 4, true, slot, pixels64x32, skin64);
 
-        // Right side: 2x scaled raw 64x32 UV sheet (128x64) with checkerboard transparency
-        int ux0 = 178, uy0 = 48;
-        fill(card, ux0 - 2, uy0 - 2, 132, 68, 0xFF0E1016);
-        for (int y = 0; y < 32; y++) {
-            for (int x = 0; x < 64; x++) {
-                int argb = pixels64x32[y * 64 + x];
-                int checker = (((x + y) & 1) == 0) ? 0xFF505666 : 0xFF3C414E;
-                int out = ((argb >>> 24) >= 128) ? (0xFF000000 | (argb & 0xFFFFFF)) : checker;
-                fill(card, ux0 + x * 2, uy0 + y * 2, 2, 2, out);
+        // Right side: 4x scaled 16x16 sprite for Jewelry/Bags, or 2x scaled 64x32 UV sheet for Clothing
+        if (slot.isAccessory()) {
+            int ux0 = 212, uy0 = 48;
+            fill(card, ux0 - 3, uy0 - 3, 70, 70, 0xFF0E1016);
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    int argb = pixels64x32[y * 64 + x];
+                    int checker = (((x + y) & 1) == 0) ? 0xFF505666 : 0xFF3C414E;
+                    int out = ((argb >>> 24) >= 128) ? (0xFF000000 | (argb & 0xFFFFFF)) : checker;
+                    fill(card, ux0 + x * 4, uy0 + y * 4, 4, 4, out);
+                }
+            }
+        } else {
+            int ux0 = 178, uy0 = 48;
+            fill(card, ux0 - 2, uy0 - 2, 132, 68, 0xFF0E1016);
+            for (int y = 0; y < 32; y++) {
+                for (int x = 0; x < 64; x++) {
+                    int argb = pixels64x32[y * 64 + x];
+                    int checker = (((x + y) & 1) == 0) ? 0xFF505666 : 0xFF3C414E;
+                    int out = ((argb >>> 24) >= 128) ? (0xFF000000 | (argb & 0xFFFFFF)) : checker;
+                    fill(card, ux0 + x * 2, uy0 + y * 2, 2, 2, out);
+                }
             }
         }
 

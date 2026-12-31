@@ -2,6 +2,7 @@ package com.cityswag;
 
 import com.cityswag.api.EffectBridge;
 import com.cityswag.commands.SwagCommand;
+import com.cityswag.jewelry.AccessoryRiderRenderer;
 import com.cityswag.managers.ClosetManager;
 import com.cityswag.managers.DatabaseManager;
 import com.cityswag.managers.DesignManager;
@@ -31,6 +32,7 @@ public class CitySwag extends JavaPlugin {
     private FactoryManager factoryManager;
     private ClosetManager closetManager;
     private MannequinManager mannequinManager;
+    private AccessoryRiderRenderer riderRenderer;
     private MenuManager menuManager;
     private PaintManager paintManager;
 
@@ -54,6 +56,8 @@ public class CitySwag extends JavaPlugin {
             this.closetManager.setup();
             this.mannequinManager = new MannequinManager(this);
             this.mannequinManager.setup();
+            this.riderRenderer = new AccessoryRiderRenderer(this);
+            this.riderRenderer.setup();
             this.menuManager = new MenuManager(this);
             this.menuManager.setup();
             this.paintManager = new PaintManager(this);
@@ -80,6 +84,9 @@ public class CitySwag extends JavaPlugin {
         if (this.tailorManager != null) {
             this.tailorManager.reloadConfigs();
         }
+        if (this.riderRenderer != null) {
+            this.riderRenderer.reloadConfigs();
+        }
         if (this.tempPackServer != null) {
             this.tempPackServer.close();
             this.tempPackServer.setup();
@@ -90,6 +97,7 @@ public class CitySwag extends JavaPlugin {
     public void onDisable() {
         if (this.menuManager != null) this.menuManager.close();
         if (this.paintManager != null) this.paintManager.close();
+        if (this.riderRenderer != null) this.riderRenderer.close();
         if (this.mannequinManager != null) this.mannequinManager.close();
         if (this.closetManager != null) this.closetManager.close();
         if (this.factoryManager != null) this.factoryManager.close();
@@ -127,6 +135,10 @@ public class CitySwag extends JavaPlugin {
 
     public static MannequinManager getMannequinManager() {
         return instance.mannequinManager;
+    }
+
+    public static AccessoryRiderRenderer getRiderRenderer() {
+        return instance == null ? null : instance.riderRenderer;
     }
 
     public static MenuManager getMenuManager() {

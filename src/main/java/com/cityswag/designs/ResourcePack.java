@@ -18,10 +18,18 @@ public class ResourcePack {
     }
 
     public void write(Design design, BufferedImage texture) throws IOException {
-        Path png = texture(design);
-        Files.createDirectories(png.getParent());
-        ImageIO.write(texture, "png", png.toFile());
-        equipment(design, "{\"texture\":\"" + NAMESPACE + ":" + design.getId() + "\"}");
+        if (design.getType().isAccessory()) {
+            BufferedImage sprite16 = extract16x16(texture);
+            Path png = itemTexture(design);
+            Files.createDirectories(png.getParent());
+            ImageIO.write(sprite16, "png", png.toFile());
+            writeItemModelFiles(design.getId(), NAMESPACE + ":item/" + design.getId());
+        } else {
+            Path png = texture(design);
+            Files.createDirectories(png.getParent());
+            ImageIO.write(texture, "png", png.toFile());
+            equipment(design, "{\"texture\":\"" + NAMESPACE + ":" + design.getId() + "\"}");
+        }
 
         Path meta = root.resolve("pack.mcmeta");
         if (Files.notExists(meta)) {
@@ -30,9 +38,26 @@ public class ResourcePack {
         }
     }
 
-    /** Reads a design's 64x32 ARGB pixels back from disk (used to composite currently worn outfits), or null. */
+    /** Reads a design's 64x32 ARGB pixels back from disk (for 16x16 sprites, loads into u=0..15, v=0..15), or null. */
     public int[] readPixels(Design design) {
         if (design == null || design.isRemoved()) return null;
+        if (design.getType().isAccessory()) {
+            Path png = itemTexture(design);
+            if (Files.notExists(png)) return null;
+            try {
+                BufferedImage img = ImageIO.read(png.toFile());
+                if (img == null || img.getWidth() < 16 || img.getHeight() < 16) return null;
+                int[] out = new int[64 * 32];
+                for (int y = 0; y < 16; y++) {
+                    for (int x = 0; x < 16; x++) {
+                        out[y * 64 + x] = img.getRGB(x, y);
+                    }
+                }
+                return out;
+            } catch (IOException ex) {
+                return null;
+            }
+        }
         Path png = texture(design);
         if (Files.notExists(png)) return null;
         try {
@@ -44,11 +69,51 @@ public class ResourcePack {
         }
     }
 
-    /** Points the design at vanilla leather so items already in the world don't show a missing texture. */
+    /** Points the design at a safe vanilla fallback so items already in the world don't show a missing texture. */
     public void revertToLeather(Design design) throws IOException {
+        if (design.getType().isAccessory()) {
+            String fallbackModel = design.getType().isBag()
+                    ? "minecraft:item/leather"
+                    : "minecraft:item/gold_nugget";
+            Path itemDef = root.resolve("assets/" + NAMESPACE + "/items/" + design.getId() + ".json");
+            Files.createDirectories(itemDef.getParent());
+            Files.writeString(itemDef, "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"" + fallbackModel + "\"}}");
+            Files.deleteIfExists(itemTexture(design));
+            Files.deleteIfExists(root.resolve("assets/" + NAMESPACE + "/models/item/" + design.getId() + ".json"));
+            return;
+        }
         equipment(design, "{\"texture\":\"minecraft:leather\",\"dyeable\":{\"color_when_undyed\":-6265536}},"
                 + "{\"texture\":\"minecraft:leather_overlay\"}");
         Files.deleteIfExists(texture(design));
+    }
+
+    public static BufferedImage extract16x16(BufferedImage full64x32) {
+        BufferedImage sprite = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        int w = Math.min(16, full64x32.getWidth());
+        int h = Math.min(16, full64x32.getHeight());
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                sprite.setRGB(x, y, full64x32.getRGB(x, y));
+            }
+        }
+        return sprite;
+    }
+
+    private void writeItemModelFiles(String designId, String modelRef) throws IOException {
+        Path modelFile = root.resolve("assets/" + NAMESPACE + "/models/item/" + designId + ".json");
+        Files.createDirectories(modelFile.getParent());
+        Files.writeString(modelFile,
+                "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\""
+                        + NAMESPACE + ":item/" + designId + "\"}}");
+
+        Path itemDef = root.resolve("assets/" + NAMESPACE + "/items/" + designId + ".json");
+        Files.createDirectories(itemDef.getParent());
+        Files.writeString(itemDef,
+                "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"" + modelRef + "\"}}");
+    }
+
+    private Path itemTexture(Design design) {
+        return root.resolve("assets/" + NAMESPACE + "/textures/item/" + design.getId() + ".png");
     }
 
     private void equipment(Design design, String layers) throws IOException {

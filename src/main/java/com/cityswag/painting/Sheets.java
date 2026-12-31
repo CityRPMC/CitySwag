@@ -71,7 +71,14 @@ public final class Sheets {
         text(image, "BACK", 87, 3, MUTED_INK);
 
         drawHumanoid(image, 10, 12, 3, false, active, outfitBySlot, skin64, showOutfit);
-        drawHumanoid(image, 70, 12, 3, true, active, outfitBySlot, skin64, showOutfit);
+        if (active.getGarment().isAccessory()) {
+            // Right card shows a 3x zoomed 48x48 item icon preview for 16x16 Jewelry & Bags
+            text(image, "ICON", 85, 3, MUTED_INK);
+            drawAccessoryIconCard(image, 70, 26, 3, active);
+            overlayAccessoryOnBody(image, 10, 12, 3, active);
+        } else {
+            drawHumanoid(image, 70, 12, 3, true, active, outfitBySlot, skin64, showOutfit);
+        }
 
         // Bottom buttons: [LAYERS] and [TEST FIT]
         boolean hasExtra = showOutfit && outfitBySlot != null && outfitBySlot.entrySet().stream()
@@ -162,6 +169,55 @@ public final class Sheets {
         return (above >>> 24) >= 128 ? (0xFF000000 | (above & 0xFFFFFF)) : below;
     }
 
+    private static void drawAccessoryIconCard(int[] img, int ox, int oy, int scale, Painting active) {
+        int[] raw = active.rawPixels();
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                int argb = raw[y * 64 + x];
+                int c = (argb >>> 24) >= 128
+                        ? (0xFF000000 | (argb & 0xFFFFFF))
+                        : CHECKER[(x + y) & 1];
+                rect(img, ox + x * scale, oy + y * scale, scale, scale, c);
+            }
+        }
+    }
+
+    private static void overlayAccessoryOnBody(int[] img, int ox, int oy, int scale, Painting active) {
+        int[] raw = active.rawPixels();
+        // Downsample 16x16 sprite 2:1 onto an 8x8 body anchor on the front/back mannequin
+        int anchorBodyX = switch (active.getGarment()) {
+            case WRIST -> 0;
+            case PIN -> 8;
+            default -> 4;
+        };
+        int anchorBodyY = switch (active.getGarment()) {
+            case FACE -> 1;
+            case NECK, BACK, PIN -> 8;
+            case WRIST, FINGER -> 15;
+            default -> 8;
+        };
+        int targetSize = (active.getGarment() == Garment.WRIST || active.getGarment() == Garment.FINGER
+                || active.getGarment() == Garment.PIN) ? 4 : 8;
+        int step = 16 / targetSize;
+        for (int gy = 0; gy < targetSize; gy++) {
+            for (int gx = 0; gx < targetSize; gx++) {
+                int sample = 0;
+                for (int dy = 0; dy < step && sample == 0; dy++) {
+                    for (int dx = 0; dx < step; dx++) {
+                        int cand = raw[(gy * step + dy) * 64 + (gx * step + dx)];
+                        if ((cand >>> 24) >= 128) {
+                            sample = 0xFF000000 | (cand & 0xFFFFFF);
+                            break;
+                        }
+                    }
+                }
+                if (sample != 0) {
+                    rect(img, ox + (anchorBodyX + gx) * scale, oy + (anchorBodyY + gy) * scale, scale, scale, sample);
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // MAP 1 (CENTER): UV PAINTING CANVAS + FAINT SKIN GUIDE + CURSOR HIGHLIGHT
     // =========================================================================
@@ -191,6 +247,7 @@ public final class Sheets {
         for (var caption : garment.captions) text(image, caption.text(), caption.x(), caption.y(), MUTED_INK);
 
         // Fill UV boxes: painted pixel or faint player-skin + checkerboard transparency guide
+        boolean accessoryCanvas = garment.isAccessory();
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 Garment.Spot spot = garment.spotAt(x, y);
@@ -198,6 +255,8 @@ public final class Sheets {
                 int color = painting.get(spot);
                 if (color != Painting.CLEAR) {
                     image[y * SIZE + x] = 0xFF000000 | (color & 0xFFFFFF);
+                } else if (accessoryCanvas) {
+                    image[y * SIZE + x] = CHECKER[(spot.tx() + spot.ty()) & 1];
                 } else {
                     int checker = CHECKER[((x / 2) + (y / 2)) & 1];
                     int skin = SkinCache.sampleForArmorUv(skin64, spot.u(), spot.v(), spot.mirroredCopy());

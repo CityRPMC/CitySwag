@@ -1,11 +1,11 @@
 package com.cityswag.menus;
 
+import com.cityswag.designs.Garment;
 import com.cityswag.utils.Text;
 import lombok.Getter;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -13,13 +13,14 @@ import org.bukkit.inventory.ItemStack;
 import java.util.*;
 
 /**
- * Unified Worn Cargo Pockets InventoryHolder combining Shirt (up to 9 slots) and Pants (up to 9 slots),
- * mapped safely so border panes can never be taken or stacked onto, and 0% Frayed garments stay withdraw-only.
+ * Unified Worn Pockets & Wearable Bag InventoryHolder combining Shirt (up to 9 slots),
+ * Pants (up to 9 slots), and Wearable Bag (6 / 9 / 18 slots across up to 2 rows),
+ * mapped safely so border panes can never be taken or stacked onto, and 0% Frayed items stay withdraw-only.
  */
 @Getter
 public final class PocketsGui implements InventoryHolder {
 
-    public record SlotBinding(EquipmentSlot armorSlot, String garmentUuid, int pocketIndex, boolean frayed) {}
+    public record SlotBinding(Garment garmentSlot, String garmentUuid, int pocketIndex, boolean frayed) {}
 
     private final UUID viewerUuid;
     private final String shirtUuid;
@@ -28,6 +29,9 @@ public final class PocketsGui implements InventoryHolder {
     private final String pantsUuid;
     private final int pantsCapacity;
     private final boolean pantsFrayed;
+    private final String bagUuid;
+    private final int bagCapacity;
+    private final boolean bagFrayed;
 
     private final Inventory inventory;
     private final Map<Integer, SlotBinding> slotBindings = new LinkedHashMap<>();
@@ -36,7 +40,8 @@ public final class PocketsGui implements InventoryHolder {
             Player viewer,
             String titleMini,
             String shirtUuid, String shirtName, int shirtCapacity, boolean shirtFrayed, ItemStack[] shirtItems,
-            String pantsUuid, String pantsName, int pantsCapacity, boolean pantsFrayed, ItemStack[] pantsItems
+            String pantsUuid, String pantsName, int pantsCapacity, boolean pantsFrayed, ItemStack[] pantsItems,
+            String bagUuid, String bagName, int bagCapacity, boolean bagFrayed, ItemStack[] bagItems
     ) {
         this.viewerUuid = viewer.getUniqueId();
         this.shirtUuid = shirtUuid;
@@ -45,12 +50,17 @@ public final class PocketsGui implements InventoryHolder {
         this.pantsUuid = pantsUuid;
         this.pantsCapacity = pantsCapacity;
         this.pantsFrayed = pantsFrayed;
+        this.bagUuid = bagUuid;
+        this.bagCapacity = bagCapacity;
+        this.bagFrayed = bagFrayed;
 
         boolean hasShirt = shirtUuid != null && shirtCapacity > 0;
         boolean hasPants = pantsUuid != null && pantsCapacity > 0;
+        boolean hasBag = bagUuid != null && bagCapacity > 0;
+        int bagRows = !hasBag ? 0 : (bagCapacity > 9 ? 2 : 1);
 
-        // Compact 3 rows if only one pocketed piece is worn, 4 rows if both Shirt + Pants have Cargo Pockets
-        int rows = (hasShirt && hasPants) ? 4 : 3;
+        int contentRows = (hasShirt ? 1 : 0) + (hasPants ? 1 : 0) + bagRows;
+        int rows = Math.clamp(contentRows + 2, 3, 6);
         this.inventory = Bukkit.createInventory(this, rows * 9, Text.mini(titleMini));
 
         ItemStack border = SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -60,47 +70,52 @@ public final class PocketsGui implements InventoryHolder {
 
         int currentRow = 1;
         if (hasShirt) {
-            populateGarmentRow(currentRow, EquipmentSlot.CHEST, Material.LEATHER_CHESTPLATE,
-                    shirtUuid, shirtName, shirtCapacity, shirtFrayed, shirtItems);
-            currentRow++;
+            placeHeaderBadge(1, Material.LEATHER_CHESTPLATE, shirtName, shirtCapacity, shirtFrayed);
+            populatePocketRow(currentRow++, Garment.SHIRT, shirtUuid, 0, Math.min(9, shirtCapacity), shirtFrayed, shirtItems);
         }
         if (hasPants) {
-            populateGarmentRow(currentRow, EquipmentSlot.LEGS, Material.LEATHER_LEGGINGS,
-                    pantsUuid, pantsName, pantsCapacity, pantsFrayed, pantsItems);
+            placeHeaderBadge(4, Material.LEATHER_LEGGINGS, pantsName, pantsCapacity, pantsFrayed);
+            populatePocketRow(currentRow++, Garment.PANTS, pantsUuid, 0, Math.min(9, pantsCapacity), pantsFrayed, pantsItems);
+        }
+        if (hasBag) {
+            placeHeaderBadge(7, Material.BUNDLE, bagName, bagCapacity, bagFrayed);
+            int firstRowCount = Math.min(9, bagCapacity);
+            populatePocketRow(currentRow++, Garment.BACK, bagUuid, 0, firstRowCount, bagFrayed, bagItems);
+            if (bagCapacity > 9) {
+                populatePocketRow(currentRow, Garment.BACK, bagUuid, 9, Math.min(9, bagCapacity - 9), bagFrayed, bagItems);
+            }
         }
 
         int closeSlot = rows * 9 - 1;
         inventory.setItem(closeSlot, SwagGui.item(Material.BARRIER, "<red>Close"));
     }
 
-    private void populateGarmentRow(
+    private void placeHeaderBadge(int col, Material mat, String name, int cap, boolean frayed) {
+        inventory.setItem(col, SwagGui.item(
+                mat,
+                "<gold>" + Text.escape(name) + " <gray>(" + cap + " slots)",
+                frayed
+                        ? "<red>0% condition - take items out or repair at a Loom"
+                        : "<gray>Store items in the open slots below"
+        ));
+    }
+
+    private void populatePocketRow(
             int row,
-            EquipmentSlot eqSlot,
-            Material badgeMat,
+            Garment slotType,
             String gUuid,
-            String gName,
-            int cap,
+            int indexOffset,
+            int rowCap,
             boolean frayed,
             ItemStack[] items
     ) {
-        int labelSlot = (row - 1) * 9; // Above the row on row 0 if row == 1, or let's put badge on top border!
-        //Wait: 9 pocket slots fit across columns 0..8 of `row`! Put the garment label badge right above it on row 0 (col 0 for Shirt, col 4 for Pants)!
-        int headerCol = (eqSlot == EquipmentSlot.CHEST) ? 1 : 5;
-        inventory.setItem(headerCol, SwagGui.item(
-                badgeMat,
-                "<gold>" + Text.escape(gName) + " <gray>(" + cap + " slots)",
-                frayed
-                        ? "<red>0% condition - take items out or repair at a Loom"
-                        : "<gray>Put items in the open slots below"
-        ));
-
         int rowStart = row * 9;
-        // Center the unlocked pocket slots across the 9 columns
-        int startCol = (9 - cap) / 2;
-        for (int idx = 0; idx < cap; idx++) {
-            int guiSlot = rowStart + startCol + idx;
-            inventory.setItem(guiSlot, (items != null && idx < items.length) ? items[idx] : null);
-            slotBindings.put(guiSlot, new SlotBinding(eqSlot, gUuid, idx, frayed));
+        int startCol = (9 - rowCap) / 2;
+        for (int c = 0; c < rowCap; c++) {
+            int pocketIdx = indexOffset + c;
+            int guiSlot = rowStart + startCol + c;
+            inventory.setItem(guiSlot, (items != null && pocketIdx < items.length) ? items[pocketIdx] : null);
+            slotBindings.put(guiSlot, new SlotBinding(slotType, gUuid, pocketIdx, frayed));
         }
     }
 
@@ -129,6 +144,7 @@ public final class PocketsGui implements InventoryHolder {
         Set<String> set = new HashSet<>();
         if (shirtUuid != null && shirtCapacity > 0) set.add(shirtUuid);
         if (pantsUuid != null && pantsCapacity > 0) set.add(pantsUuid);
+        if (bagUuid != null && bagCapacity > 0) set.add(bagUuid);
         return set;
     }
 

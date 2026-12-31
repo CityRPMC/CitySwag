@@ -15,7 +15,9 @@ tailor-bench:
 retrofit:
   title: "<dark_gray>Add Upgrades"
 pockets:
-  title: "<dark_gray>Pockets"
+  title: "<dark_gray>Pockets & Bag"
+accessories:
+  title: "<dark_gray>Jewelry & Bags"
 steam:
   title: "<dark_gray>Repair Clothes"
 factory-list:

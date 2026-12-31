@@ -7,6 +7,7 @@ import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
+import com.cityswag.jewelry.AccessoryLoadout;
 import com.cityswag.mannequin.Mannequin;
 import com.cityswag.painting.Painting;
 import com.cityswag.tailoring.QualityTier;
@@ -37,6 +38,7 @@ public class DatabaseManager extends Manager {
     private final Map<String, FactoryLine> factoriesById = new ConcurrentHashMap<>();
     private final Map<UUID, Map<Integer, ClosetOutfit>> closetByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Mannequin> mannequinsByEntity = new ConcurrentHashMap<>();
+    private final Map<UUID, AccessoryLoadout> accessoriesByPlayer = new ConcurrentHashMap<>();
     private final Set<CityCorpHook.CorpPermGrant> savedCorpGrants = ConcurrentHashMap.newKeySet();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Connection connection;
@@ -97,6 +99,10 @@ public class DatabaseManager extends Manager {
                     + "x DOUBLE, y DOUBLE, z DOUBLE, owner_uuid VARCHAR(36), owner_name VARCHAR(32), "
                     + "corp_id BIGINT DEFAULT 0, brand_name VARCHAR(64), title VARCHAR(64), "
                     + "pose VARCHAR(24) DEFAULT 'CLASSIC', created_at BIGINT)");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_accessories("
+                    + "player_uuid VARCHAR(36) PRIMARY KEY, contents BLOB, "
+                    + "visible_csv VARCHAR(64), updated_at BIGINT)");
 
             try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_votes")) {
                 while (rs.next()) {
@@ -243,6 +249,26 @@ public class DatabaseManager extends Manager {
                             rs.getLong("created_at")
                     );
                     mannequinsByEntity.put(entityUuid, m);
+                }
+            }
+
+            int maxVisibleRiders = Configuration.getJewelry() != null
+                    ? Configuration.getJewelry().getInt("rider-renderer.max-visible-per-player", 3) : 3;
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_accessories")) {
+                while (rs.next()) {
+                    UUID owner = UUID.fromString(rs.getString("player_uuid"));
+                    AccessoryLoadout loadout = new AccessoryLoadout(owner);
+                    byte[] raw = rs.getBytes("contents");
+                    if (raw != null && raw.length > 0) {
+                        try {
+                            loadout.loadFromSerializedArray(ItemStack.deserializeItemsFromBytes(raw));
+                        } catch (Throwable ex) {
+                            plugin.getLogger().log(Level.WARNING, "Could not deserialize accessories for " + owner, ex);
+                        }
+                    }
+                    loadout.loadVisibleCsv(rs.getString("visible_csv"), maxVisibleRiders);
+                    loadout.setUpdatedAt(rs.getLong("updated_at"));
+                    accessoriesByPlayer.put(owner, loadout);
                 }
             }
         }
@@ -621,6 +647,33 @@ public class DatabaseManager extends Manager {
         mannequinsByEntity.remove(entityUuid);
         this.execute("DELETE FROM cityswag_mannequins WHERE entity_uuid = ?", st -> {
             st.setString(1, entityUuid.toString());
+        }, s -> {});
+    }
+
+    // ---- Phase 6: Equipped Jewelry & Wearable Bags (6 Slots per Player) ----
+
+    public AccessoryLoadout getOrCreateAccessoryLoadout(UUID playerUuid) {
+        if (playerUuid == null) return null;
+        return accessoriesByPlayer.computeIfAbsent(playerUuid, AccessoryLoadout::new);
+    }
+
+    public AccessoryLoadout peekAccessoryLoadout(UUID playerUuid) {
+        return playerUuid == null ? null : accessoriesByPlayer.get(playerUuid);
+    }
+
+    public void saveAccessoryLoadout(AccessoryLoadout loadout) {
+        if (loadout == null) return;
+        accessoriesByPlayer.put(loadout.getPlayerUuid(), loadout);
+        byte[] raw = loadout.isEmpty() ? new byte[0] : ItemStack.serializeItemsAsBytes(loadout.toSerializedArray());
+        String visCsv = loadout.serializeVisibleCsv();
+        long updatedAt = System.currentTimeMillis();
+        loadout.setUpdatedAt(updatedAt);
+        this.execute("REPLACE INTO cityswag_accessories(player_uuid, contents, visible_csv, updated_at) "
+                + "VALUES (?, ?, ?, ?)", st -> {
+            st.setString(1, loadout.getPlayerUuid().toString());
+            st.setBytes(2, raw);
+            st.setString(3, visCsv);
+            st.setLong(4, updatedAt);
         }, s -> {});
     }
 

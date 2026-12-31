@@ -267,6 +267,11 @@ public class MannequinManager extends Manager implements Listener {
         }
 
         Garment garmentType = CitySwag.getTailorManager().resolveGarmentSlot(clicked);
+        if (garmentType == null || !garmentType.isClothing() || garmentType.equipmentSlot == null) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "mannequin-clothing-only");
+            return false;
+        }
         EquipmentSlot targetSlot = garmentType.equipmentSlot;
         EntityEquipment eq = stand.getEquipment();
         ItemStack previous = eq.getItem(targetSlot);

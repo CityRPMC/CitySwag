@@ -1,6 +1,10 @@
 package com.cityswag.menus;
 
+import com.cityswag.designs.Design;
+import com.cityswag.designs.ResourcePack;
 import com.cityswag.utils.Text;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -102,14 +106,26 @@ public class SwagGui implements InventoryHolder {
 
     public static ItemStack leatherItem(Material leatherMaterial, int rgb, String miniName, List<String> miniLore) {
         ItemStack stack = new ItemStack(leatherMaterial);
-        LeatherArmorMeta meta = (LeatherArmorMeta) stack.getItemMeta();
-        meta.setColor(Color.fromRGB(rgb & 0xFFFFFF));
+        ItemMeta meta = stack.getItemMeta();
+        if (meta instanceof LeatherArmorMeta lm) {
+            lm.setColor(Color.fromRGB(rgb & 0xFFFFFF));
+        }
         meta.displayName(Text.mini(miniName));
         if (miniLore != null && !miniLore.isEmpty()) {
             meta.lore(miniLore.stream().map(Text::mini).toList());
         }
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_DYE, ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
         stack.setItemMeta(meta);
+        return stack;
+    }
+
+    public static ItemStack designItem(Design design, String miniName, List<String> miniLore) {
+        ItemStack stack = leatherItem(design.getType().leatherMaterial, design.getDominantRgb(), miniName, miniLore);
+        if (design.getType().isAccessory()) {
+            try {
+                stack.setData(DataComponentTypes.ITEM_MODEL, Key.key(ResourcePack.NAMESPACE, design.getId()));
+            } catch (Throwable ignored) {}
+        }
         return stack;
     }
 

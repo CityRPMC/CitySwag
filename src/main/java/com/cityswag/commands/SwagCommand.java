@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
-            "menu", "guide", "drafts", "layers", "presets", "template", "paint",
+            "menu", "guide", "jewelry", "bag", "drafts", "layers", "presets", "template", "paint",
             "make", "tailor", "upgrades", "pockets", "closet", "inspect",
             "repair", "factory", "mannequin", "lookbook", "designs", "staff", "reload"
     );
@@ -122,10 +122,15 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 if (player == null || !requireLoomIfNotAdmin(player)) return true;
                 CitySwag.getMenuManager().openRetrofitPicker(player);
             }
-            case "pockets", "pocket" -> {
+            case "pockets", "pocket", "bag", "backpack" -> {
                 Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
                 CitySwag.getTailorManager().openWornPockets(player);
+            }
+            case "jewelry", "accessories", "accessory", "acc" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null) return true;
+                CitySwag.getMenuManager().openAccessories(player);
             }
             case "closet", "wardrobe" -> {
                 Player player = requireUseOrDesign(sender);
@@ -312,7 +317,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
-            case "atelier", "menu", "guide", "pockets", "closet", "wardrobe", "inspect", "fit",
+            case "atelier", "menu", "guide", "jewelry", "accessories", "accessory", "acc",
+                 "bag", "backpack", "pockets", "closet", "wardrobe", "inspect", "fit",
                  "steam", "repair", "lookbook", "designs" ->
                     sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
             default -> sender.hasPermission("cityswag.design");

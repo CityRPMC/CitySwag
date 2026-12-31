@@ -11,6 +11,8 @@ import com.cityswag.mannequin.Mannequin;
 import com.cityswag.painting.ColorwayShifter;
 import com.cityswag.painting.PaintSession;
 import com.cityswag.painting.Painting;
+import com.cityswag.tailoring.TailorSession;
+import com.cityswag.hooks.MarriageMasterHook;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import io.papermc.paper.dialog.Dialog;
@@ -936,54 +938,194 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
+    // ---- 7c. Custom Jewelry Engraving & Matched Wedding Ring Pair Dialogs ----
+
+    public static void openJewelryEngraving(Player player, TailorSession session, String errorNotice) {
+        List<DialogBody> bodies = new ArrayList<>();
+        if (errorNotice != null) {
+            bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 240));
+        }
+        bodies.add(DialogBody.plainMessage(Text.mini(
+                "<gray>Add a custom 1-line engraving to this piece (up to 36 characters).\n"
+                        + "<dark_gray>Leave blank to craft without an engraving."), 240));
+
+        List<DialogInput> inputs = List.of(
+                DialogInput.text("engraving_line", Text.mini("<yellow>Engraving"))
+                        .width(230)
+                        .maxLength(36)
+                        .initial(clamp(session.getEngravingText() == null ? "" : session.getEngravingText(), 36))
+                        .build()
+        );
+
+        ActionButton save = actionBtn("<green>Save", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            String raw = view.getText("engraving_line");
+            String clean = (raw == null || raw.isBlank()) ? null : clamp(raw.trim(), 36);
+            session.setEngravingText(clean);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.25f);
+            CitySwag.getMenuManager().openTailorBench(player, session);
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMenuManager().openTailorBench(player, session);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<gold>Custom Engraving"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(save, back)));
+
+        present(player, dialog);
+    }
+
+    public static void openWeddingRingSetup(Player player, TailorSession session, String errorNotice) {
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        online.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+
+        List<SingleOptionDialogInput.OptionEntry> optsA = new ArrayList<>();
+        List<SingleOptionDialogInput.OptionEntry> optsB = new ArrayList<>();
+        UUID curA = session.getWeddingPartnerAUuid();
+        UUID curB = session.getWeddingPartnerBUuid();
+
+        for (int i = 0; i < online.size(); i++) {
+            Player p = online.get(i);
+            boolean selA = curA != null ? curA.equals(p.getUniqueId()) : (i == 0);
+            boolean selB = curB != null ? curB.equals(p.getUniqueId()) : (i == Math.min(1, online.size() - 1));
+            optsA.add(SingleOptionDialogInput.OptionEntry.create(
+                    p.getUniqueId().toString(), Text.mini("<white>" + Text.escape(p.getName())), selA));
+            optsB.add(SingleOptionDialogInput.OptionEntry.create(
+                    p.getUniqueId().toString(), Text.mini("<white>" + Text.escape(p.getName())), selB));
+        }
+
+        List<SingleOptionDialogInput.OptionEntry> modeOpts = List.of(
+                SingleOptionDialogInput.OptionEntry.create("pair",
+                        Text.mini("<gold>Matched Wedding Ring Pair <gray>(crafts 2 rings)"), true),
+                SingleOptionDialogInput.OptionEntry.create("single",
+                        Text.mini("<gray>Standard Single Ring"), false)
+        );
+
+        List<DialogBody> bodies = new ArrayList<>();
+        if (errorNotice != null) {
+            bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 250));
+        }
+        bodies.add(DialogBody.plainMessage(Text.mini(
+                "<gray>Crafts two matched wedding bands at once. Married partners wearing their rings stay protected from dropping them on death and prevent clothing wear within 20 blocks of each other."), 250));
+
+        List<DialogInput> inputs = new ArrayList<>();
+        inputs.add(DialogInput.singleOption("ring_mode", Text.mini("<gold>Mode"), modeOpts).width(230).build());
+        if (!optsA.isEmpty()) {
+            inputs.add(DialogInput.singleOption("partner_a", Text.mini("<white>Partner 1"), optsA).width(230).build());
+            inputs.add(DialogInput.singleOption("partner_b", Text.mini("<white>Partner 2"), optsB).width(230).build());
+        }
+
+        ActionButton save = actionBtn("<green>Apply", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            String mode = view.getText("ring_mode");
+            if ("single".equalsIgnoreCase(mode)) {
+                session.clearWeddingRingMode();
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.15f);
+                CitySwag.getMenuManager().openTailorBench(player, session);
+                return;
+            }
+            String rawA = view.getText("partner_a");
+            String rawB = view.getText("partner_b");
+            Player pA = null;
+            Player pB = null;
+            try {
+                if (rawA != null) pA = Bukkit.getPlayer(UUID.fromString(rawA));
+                if (rawB != null) pB = Bukkit.getPlayer(UUID.fromString(rawB));
+            } catch (Exception ignored) {}
+
+            if (pA == null || pB == null || pA.getUniqueId().equals(pB.getUniqueId())) {
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                openWeddingRingSetup(player, session, "Pick two different online players.");
+                return;
+            }
+
+            boolean requireMM = Configuration.getJewelry() == null
+                    || Configuration.getJewelry().getBoolean("wedding-rings.require-marriage-master-when-installed", true);
+            if (requireMM && MarriageMasterHook.isAvailable()
+                    && !MarriageMasterHook.areMarried(pA.getUniqueId(), pB.getUniqueId())) {
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                openWeddingRingSetup(player, session, pA.getName() + " and " + pB.getName() + " aren't married on the server.");
+                return;
+            }
+
+            session.setWeddingPair(pA.getUniqueId(), pA.getName(), pB.getUniqueId(), pB.getName());
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.85f, 1.25f);
+            CitySwag.getMenuManager().openTailorBench(player, session);
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMenuManager().openTailorBench(player, session);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<gold>Wedding Ring Pair"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(save, back)));
+
+        present(player, dialog);
+    }
+
     // ---- 8. Paper 26.2 Native Dialog Guide (/swag guide) ----
 
     public static void openGuide(Player player) {
         List<Dialog> pages = List.of(
-                guidePage(player, "<gold>1. Painting", "<gold>Painting Clothes (Artists)",
+                guidePage(player, "<gold>1. Painting", "<gold>Painting Clothes, Jewelry & Bags (Artists)",
                         "<white>1. Open the Menu</white>\n"
-                                + "<gray>Artists can Sneak + Right-Click any Loom to design and craft clothes (normal right-click still opens vanilla banner patterns).</gray>\n\n"
-                                + "<white>2. Pick a Template</white>\n"
-                                + "<gray>Choose a starter shape (Beanie, Cap, T-Shirt, Hoodie, Jeans, Sneakers) or a blank canvas.</gray>\n\n"
+                                + "<gray>Artists can Sneak + Right-Click any Loom to design and craft items (normal right-click still opens vanilla banner patterns).</gray>\n\n"
+                                + "<white>2. Pick a Category & Template</white>\n"
+                                + "<gray>Switch tabs between <white>Clothes</white> (Hats, Shirts, Pants, Boots), <light_purple>Jewelry</light_purple> (Eyewear, Neck, Wrist, Rings, Pins), and <gold>Bags</gold> (Backpacks, Duffels, Briefcases).</gray>\n\n"
                                 + "<white>3. Paint on the 3-Map Canvas</white>\n"
-                                + "<gray>Hold right-click on the center map to paint. Use the right map to pick colors, enter a <white>#HEX</white> code, mirror both sides (<white>SYM</white>), or undo strokes.</gray>\n\n"
+                                + "<gray>Hold right-click on the center map to paint. Jewelry and Bags use a zoomed 16x16 pixel grid for fine detail.</gray>\n\n"
                                 + "<white>4. Preview & Colorways</white>\n"
-                                + "<gray>Click <white>LAYERS</white> on the left map to preview other items with your draft, or <white>TEST FIT</white> to see it on an armor stand. In <white>Saved Drafts</white>, press <white>Q</white> on any draft to clone a new colorway in one click.</gray>"),
+                                + "<gray>Click <white>LAYERS</white> or <white>TEST FIT</white> on the left map to preview in 3D. In <white>Saved Drafts</white>, press <white>Q</white> on any draft to clone a new colorway in one click.</gray>"),
 
                 guidePage(player, "<aqua>2. Publishing", "<aqua>Publishing & Brands",
                         "<white>1. Coverage Requirement</white>\n"
                                 + "<gray>Paint at least 15% of the item, then click <white>MAKE</white> on the palette map (or Shift + Left-Click a saved draft).</gray>\n\n"
                                 + "<white>2. Personal vs Company Brands</white>\n"
                                 + "<gray>Publish as <white>Independent</white> (only you can craft it) or pick a <gold>/corp</gold> company you work for so authorized employees can craft it.</gray>\n\n"
-                                + "<white>3. Collections & Copy Limits</white>\n"
-                                + "<gray>Give matching hats, shirts, pants, and boots the same <white>Collection</white> name for a +10% 4-piece set bonus. Set <white>Max Copies</white> to 0 for Unlimited (shop & factory ready) or 1+ for numbered Limited Editions.</gray>"),
+                                + "<white>3. Set Bonuses & Copy Limits</white>\n"
+                                + "<gray>Matching <white>Brand + Collection</white> clothes give +10% stats at 4 pieces (matching jewelry can fill in for 1 clothing slot, or boost 4 clothes + jewelry to <gold>+15%</gold>). Set <white>Max Copies</white> to 0 for Unlimited or 1+ for Limited Editions.</gray>"),
 
                 guidePage(player, "<green>3. Crafting", "<green>Crafting & Quality",
                         "<white>1. Crafting at a Loom</white>\n"
-                                + "<gray>Publishing saves your design. Open <white>Tailor</white> at any Loom to craft physical copies using fabric, string, and dyes matched to your painted colors.</gray>\n\n"
+                                + "<gray>Open <white>Tailor</white> at any Loom to craft physical copies. Clothes and Bags use fabric, string, and dyes; Jewelry uses metal tiers (<white>Silver Alloy</white>, <aqua>14K Gold</aqua>, <gold>24K Gold</gold>).</gray>\n\n"
                                 + "<white>2. Quality Tiers</white>\n"
-                                + "<gray>- <white>Standard (45)</white>: Leather (150 hit durability)\n"
-                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool (300 hits)\n"
-                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute + Honeycomb & Glow Ink (500 hits)</gray>\n\n"
+                                + "<gray>- <white>Standard (45)</white>: Leather / Silver Alloy\n"
+                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool / 14K Gold\n"
+                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute / 24K Gold</gray>\n\n"
                                 + "<white>3. 16-Use Patterns & /corp Roles</white>\n"
-                                + "<gray>Company owners can grant <gold>Tailor Garments</gold> and <gold>Print Patterns</gold> in <white>/corp</white> roles. Patterns work for Unlimited designs at a Loom or inside Factories.</gray>"),
+                                + "<gray>Company owners can grant <gold>Tailor Garments</gold> and <gold>Print Patterns</gold> in <white>/corp</white> roles. Patterns work for Unlimited clothes, jewelry, and bags at a Loom or inside Factories.</gray>"),
 
                 guidePage(player, "<light_purple>4. Upgrades", "<light_purple>Upgrades & Pockets",
-                        "<white>1. Adding Upgrades (Max 2)</white>\n"
-                                + "<gray>Select up to 2 upgrades while crafting, or add them later in <white>Add Upgrades</white>:</gray>\n"
+                        "<white>1. Clothing Upgrades (Max 2)</white>\n"
+                                + "<gray>Select up to 2 upgrades while crafting clothes, or add them later in <white>Add Upgrades</white>:</gray>\n"
                                 + "<gray>- <white>Cargo Pockets</white> (Shirt/Pants): 3 / 6 / 9 extra slots\n"
                                 + "- <white>Kevlar Lining</white>: +0.5 to +1.5 Armor, bullet/blast & bleeding protection\n"
                                 + "- <white>Running Soles</white> (Pants/Boots): +2% to +5% Walk Speed\n"
-                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage & broken leg protection\n"
+                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage & leg protection\n"
                                 + "- <white>Thermal Lining</white>: -15% to -30% Fire & Freeze Damage\n"
                                 + "- <white>Waterproof Lining</white>: +15% to +35% Swim Speed & Air\n"
                                 + "- <white>Filtered Mask</white> (Hat): -25% to -65% airborne illness & spice fume risk</gray>\n\n"
-                                + "<white>2. Pocket Rules</white>\n"
-                                + "<gray>Open worn pockets with <white>/swag pockets</white>. Empty your pockets before taking clothes off. Dying in a drop-items zone spills pocket items onto the ground. Police frisks and pickpockets can reach worn clothes and pockets.</gray>"),
+                                + "<white>2. Pocket & Bag Rules</white>\n"
+                                + "<gray>Open worn pockets and bags with <white>/swag pockets</white> (or <white>/swag bag</white>). Empty them before unequipping. Dying in a drop-items zone spills contents onto the ground.</gray>"),
 
                 guidePage(player, "<yellow>5. Repairs", "<yellow>Condition & Repairs",
                         "<white>1. Condition Never Breaks Items</white>\n"
-                                + "<gray>Custom clothes are Unbreakable and never disappear. Combat, fall, and fire hits slowly lower Condition.</gray>\n\n"
+                                + "<gray>Custom clothes and bags never break or disappear. Combat, fall, and fire hits slowly lower clothing Condition (solid metal jewelry does not lose Condition).</gray>\n\n"
                                 + "<white>2. Low Condition</white>\n"
                                 + "<gray>Below <yellow>50%</yellow>, upgrade stats run at half strength. At <red>0%</red>, stats pause and pockets only let you take items out until repaired.</gray>\n\n"
                                 + "<white>3. Repairing at a Loom</white>\n"
@@ -993,17 +1135,29 @@ public final class SwagDialogs {
                         "<white>1. Building a Factory</white>\n"
                                 + "<gray>Place two Barrels on opposite sides of a Loom: <white>[Barrel] [Loom] [Barrel]</white>. Sneak + Right-Click the Loom and click <gold>Set Up Factory</gold> (costs <white>2x Advanced Spare Parts</white> from Minetorio).</gray>\n\n"
                                 + "<white>2. Running Batches</white>\n"
-                                + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Barrel direction, and press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel (hoppers work on both barrels).</gray>\n\n"
+                                + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Barrel direction, and press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel (works for Unlimited clothes, jewelry, and bags).</gray>\n\n"
                                 + "<white>3. Maintenance & Retail Shops</white>\n"
-                                + "<gray>Every 32 crafted items, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited clothes stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
+                                + "<gray>Every 32 crafted items, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
 
                 guidePage(player, "<aqua>7. Closet & Shops", "<aqua>Closet, Inspect & Mannequins",
                         "<white>1. Wardrobe Closet (/swag closet)</white>\n"
-                                + "<gray>Save up to 5 empty-pocketed outfits in your Closet. View them anywhere, and stand near a Loom (outside combat) to store or swap outfits in one click.</gray>\n\n"
+                                + "<gray>Save up to 5 empty-pocketed outfits (clothes, jewelry, and bags) in your Closet. View them anywhere, and stand near a Loom outside combat to swap in one click.</gray>\n\n"
                                 + "<white>2. Inspect Player Outfits (/swag inspect)</white>\n"
-                                + "<gray>Look at any player and run <white>/swag inspect</white> (or <white>/swag inspect <name></white>) to view their clothes, set bonus, and click straight to that brand in the Lookbook.</gray>\n\n"
+                                + "<gray>Look at any player and run <white>/swag inspect</white> to view their clothes, equipped jewelry & bag, set bonus, and jump straight to that brand in the Lookbook.</gray>\n\n"
                                 + "<white>3. Storefront Mannequins (/swag mannequin)</white>\n"
-                                + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to create a shop display (max 4 per chunk). Dress it via <white>Sneak + Right-Click</white>; customers right-click it to preview the outfit on themselves.</gray>")
+                                + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to create a shop display (max 4 per chunk). Customers right-click it to preview the outfit on themselves.</gray>"),
+
+                guidePage(player, "<light_purple>8. Jewelry & Bags", "<light_purple>Jewelry, Gemstones & Bags",
+                        "<white>1. 6 Accessory Slots (/swag jewelry)</white>\n"
+                                + "<gray>Equip <white>Eyewear</white>, <white>Neck</white>, <white>Bag</white>, <white>Wrist</white>, <white>Ring</white>, and <white>Pin</white> items in <white>/swag jewelry</white>. Toggle which up-to-3 of your Eyewear, Neck, Bag, and Wrist items render visibly in 3D on your character.</gray>\n\n"
+                                + "<white>2. Gemstone Settings (1 per Jewelry Piece)</white>\n"
+                                + "<gray>- <white>Emerald</white>: +0.5 to +1.5 Luck\n"
+                                + "- <white>Diamond</white>: -15% to -40% Condition wear on worn clothes\n"
+                                + "- <white>Amethyst</white>: +8% to +20% steadier timing checks\n"
+                                + "- <white>Quartz Movement</white> (Wrist): +4% to +10% faster factory cycles & live time check\n"
+                                + "- <white>Tinted Lenses</white> (Eyewear): -20% to -40% flash & darkness blindness duration</gray>\n\n"
+                                + "<white>3. Wearable Bags & Wedding Rings</white>\n"
+                                + "<gray>Wearable Bags add <white>6 / 9 / 18</white> slots in <white>/swag pockets</white>. Hand-crafted <gold>Matched Wedding Ring Pairs</gold> stay protected on death and stop clothing wear while within 20 blocks of your spouse.</gray>")
         );
 
         ActionButton closeBtn = actionBtn("<gray>Close", "", 130, (v, a) -> {
@@ -1017,7 +1171,7 @@ public final class SwagDialogs {
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(List.of(DialogBody.plainMessage(Text.mini(
-                                "<gray>Pick a section below to see how clothing design, crafting, pockets, and factories work."), 260)))
+                                "<gray>Pick a section below to see how clothing, jewelry, wearable bags, pockets, and factories work."), 260)))
                         .build())
                 .type(DialogType.dialogList(RegistrySet.valueSet(RegistryKey.DIALOG, pages))
                         .columns(2)

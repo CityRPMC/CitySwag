@@ -24,6 +24,8 @@ public final class Configuration {
     private static FileConfiguration factories;
     @Getter
     private static FileConfiguration mannequins;
+    @Getter
+    private static FileConfiguration jewelry;
 
     private Configuration() {}
 
@@ -34,6 +36,7 @@ public final class Configuration {
         infusions = loadFile(plugin, "infusions.yml");
         factories = loadFile(plugin, "factories.yml");
         mannequins = loadFile(plugin, "mannequins.yml");
+        jewelry = loadFile(plugin, "jewelry.yml");
     }
 
     private static FileConfiguration loadFile(JavaPlugin plugin, String name) {
