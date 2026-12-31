@@ -99,3 +99,18 @@ infusions:
       REFINED: 0.25
       PRIME: 0.35
     description: "+%pct%% Swim Speed & Air"
+
+  filtered_mask:
+    name: "Filtered Mask"
+    icon: "CHARCOAL"
+    type: "MASK_FILTER"
+    allowed-slots: ["HAT"]
+    ingredients:
+      - "PAPER:3"
+      - "CHARCOAL:2"
+      - "STRING:2"
+    value-by-tier:
+      STANDARD: 0.25
+      REFINED: 0.45
+      PRIME: 0.65
+    description: "-%pct%% Airborne Illness & Fume Risk"

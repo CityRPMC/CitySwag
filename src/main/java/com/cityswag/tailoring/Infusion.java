@@ -24,7 +24,8 @@ public final class Infusion {
         SPEED,
         FALL_REDUCTION,
         THERMAL_REDUCTION,
-        HYDRO
+        HYDRO,
+        MASK_FILTER
     }
 
     private final String id;
@@ -92,6 +93,7 @@ public final class Infusion {
             case FALL_REDUCTION -> "-" + ONE_DEC.format(val * 100.0) + "% Fall Dmg";
             case THERMAL_REDUCTION -> "-" + ONE_DEC.format(val * 100.0) + "% Fire/Freeze";
             case HYDRO -> "+" + ONE_DEC.format(val * 100.0) + "% Swim & Air";
+            case MASK_FILTER -> "-" + ONE_DEC.format(val * 100.0) + "% Air & Fume Risk";
             default -> "";
         };
         return "<aqua>- " + name + " <gray>(" + detail + ")";

@@ -1,16 +1,20 @@
 package com.cityswag;
 
+import com.cityswag.api.EffectBridge;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.Preset;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.painting.Painting;
 import com.cityswag.tailoring.DyePalette;
+import com.cityswag.tailoring.Infusion;
 import com.cityswag.tailoring.QualityTier;
 import com.cityswag.tailoring.TailorSession;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
@@ -150,5 +154,34 @@ class TailoringAndDyeRecipeTest {
         // Clicking an active infusion removes it
         assertFalse(session.toggleInfusion("kevlar_padding", 2));
         assertEquals(List.of("thermal_weave"), session.getSelectedInfusions());
+    }
+
+    @Test
+    void filteredMaskUpgradeAndEffectBridgeActiveFitContract() {
+        EnumMap<QualityTier, Integer> slots = new EnumMap<>(QualityTier.class);
+        EnumMap<QualityTier, Double> values = new EnumMap<>(QualityTier.class);
+        values.put(QualityTier.STANDARD, 0.25);
+        values.put(QualityTier.REFINED, 0.45);
+        values.put(QualityTier.PRIME, 0.65);
+
+        Infusion mask = new Infusion(
+                "filtered_mask", "Filtered Mask", Material.CHARCOAL,
+                Infusion.EffectType.MASK_FILTER, EnumSet.of(Garment.HAT),
+                NexoHook.parseList(List.of("PAPER:3", "CHARCOAL:2", "STRING:2")),
+                slots, values, "-%pct%% Airborne Illness & Fume Risk"
+        );
+        assertTrue(mask.supports(Garment.HAT));
+        assertFalse(mask.supports(Garment.SHIRT));
+        assertEquals(0.25, mask.effectValue(QualityTier.STANDARD), 1e-6);
+        assertEquals(0.45, mask.effectValue(QualityTier.REFINED), 1e-6);
+        assertEquals(0.65, mask.effectValue(QualityTier.PRIME), 1e-6);
+        assertTrue(mask.badgeLine(QualityTier.PRIME, 0).contains("-65% Air & Fume Risk"));
+
+        EffectBridge bridge = new EffectBridge(null);
+        EffectBridge.ActiveFit empty = bridge.getActiveFit(UUID.randomUUID());
+        assertEquals(0.0, empty.projectileBonus(), 1e-6);
+        assertEquals(0.0, empty.impactBonus(), 1e-6);
+        assertEquals(0.0, empty.maskFilterReduction(), 1e-6);
+        assertFalse(empty.smokeBlindImmune());
     }
 }

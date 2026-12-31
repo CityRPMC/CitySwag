@@ -64,6 +64,24 @@ public final class GarmentItem {
         return created;
     }
 
+    /**
+     * Resets cached pocket count to 0 and strips {@code garment_uuid} on Unlimited garments so emptied
+     * clothes dropped on death become stackable again.
+     */
+    public static void clearEmptyPocketState(ItemStack stack, Map<String, Infusion> registry) {
+        if (!isGarment(stack)) return;
+        ItemMeta meta = stack.getItemMeta();
+        PersistentDataContainer data = meta.getPersistentDataContainer();
+        data.set(key("pocket_used"), PersistentDataType.INTEGER, 0);
+        int maxEditions = data.getOrDefault(key("max_editions"), PersistentDataType.INTEGER, 0);
+        int edition = data.getOrDefault(key("edition"), PersistentDataType.INTEGER, 0);
+        if (maxEditions <= 0 && edition <= 0) {
+            data.remove(key("garment_uuid"));
+        }
+        stack.setItemMeta(meta);
+        refreshLore(stack, registry);
+    }
+
     public static String getBrandName(ItemStack stack) {
         if (!isGarment(stack)) return "Independent";
         String b = stack.getItemMeta().getPersistentDataContainer().get(key("brand_name"), PersistentDataType.STRING);

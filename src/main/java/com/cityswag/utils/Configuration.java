@@ -41,7 +41,36 @@ public final class Configuration {
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         InputStream resource = plugin.getResource(name);
         if (resource != null) {
-            yaml.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(resource, StandardCharsets.UTF_8)));
+            YamlConfiguration defaults = YamlConfiguration.loadConfiguration(new InputStreamReader(resource, StandardCharsets.UTF_8));
+            yaml.setDefaults(defaults);
+            // Auto-backfill newly added default keys (such as new upgrades or lang messages) without overwriting operator edits
+            boolean added = false;
+            if ("config.yml".equals(name)) {
+                var defLang = defaults.getConfigurationSection("lang");
+                if (defLang != null) {
+                    for (String k : defLang.getKeys(false)) {
+                        if (!yaml.contains("lang." + k, true)) {
+                            yaml.set("lang." + k, defLang.get(k));
+                            added = true;
+                        }
+                    }
+                }
+            } else if ("infusions.yml".equals(name)) {
+                var defInf = defaults.getConfigurationSection("infusions");
+                if (defInf != null) {
+                    for (String k : defInf.getKeys(false)) {
+                        if (!yaml.isConfigurationSection("infusions." + k)) {
+                            yaml.createSection("infusions." + k, defInf.getConfigurationSection(k).getValues(true));
+                            added = true;
+                        }
+                    }
+                }
+            }
+            if (added) {
+                try {
+                    yaml.save(file);
+                } catch (Exception ignored) {}
+            }
         }
         return yaml;
     }

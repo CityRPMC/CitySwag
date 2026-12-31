@@ -1,5 +1,6 @@
 package com.cityswag;
 
+import com.cityswag.api.EffectBridge;
 import com.cityswag.commands.SwagCommand;
 import com.cityswag.managers.DatabaseManager;
 import com.cityswag.managers.DesignManager;
@@ -24,6 +25,7 @@ public class CitySwag extends JavaPlugin {
     private TempPackServer tempPackServer;
     private DesignManager designManager;
     private TailorManager tailorManager;
+    private EffectBridge effectBridge;
     private FactoryManager factoryManager;
     private MenuManager menuManager;
     private PaintManager paintManager;
@@ -41,6 +43,7 @@ public class CitySwag extends JavaPlugin {
             this.designManager.setup();
             this.tailorManager = new TailorManager(this);
             this.tailorManager.setup();
+            this.effectBridge = new EffectBridge(this.tailorManager);
             this.factoryManager = new FactoryManager(this);
             this.factoryManager.setup();
             this.menuManager = new MenuManager(this);
@@ -84,6 +87,7 @@ public class CitySwag extends JavaPlugin {
         if (this.designManager != null) this.designManager.close();
         if (this.tempPackServer != null) this.tempPackServer.close();
         if (this.databaseManager != null) this.databaseManager.close();
+        this.effectBridge = null;
         instance = null;
     }
 
@@ -113,5 +117,13 @@ public class CitySwag extends JavaPlugin {
 
     public static PaintManager getPaintManager() {
         return instance.paintManager;
+    }
+
+    /**
+     * Public instance accessor used via reflection by CityArmory (TacticalArmorBridge),
+     * CityHealth, CitySpices, and CityPolice.
+     */
+    public EffectBridge getEffectManager() {
+        return this.effectBridge;
     }
 }

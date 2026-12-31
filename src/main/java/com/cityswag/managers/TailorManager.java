@@ -1,6 +1,7 @@
 package com.cityswag.managers;
 
 import com.cityswag.CitySwag;
+import com.cityswag.api.EffectBridge;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Garment;
 import com.cityswag.hooks.CityCorpHook;
@@ -28,9 +29,13 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Equippable;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseArmorEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -38,10 +43,13 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * Phase 3 manager handling 1-click supply-chain tailoring, Master Patterns, CityCorp role permission sync,
@@ -81,6 +89,7 @@ public class TailorManager extends Manager implements Listener {
     private final Map<String, LinkedHashMap<Material, Integer>> dyeRecipeCache = new ConcurrentHashMap<>();
     private final Map<UUID, TailorSession> tailorSessions = new ConcurrentHashMap<>();
     private final Map<UUID, Double> thermalReductionByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, EffectBridge.ActiveFit> activeFitsByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastWearTickMs = new ConcurrentHashMap<>();
     private final Set<String> activeOpenPocketUuids = ConcurrentHashMap.newKeySet();
 
@@ -156,6 +165,12 @@ public class TailorManager extends Manager implements Listener {
         activeOpenPocketUuids.clear();
         tailorSessions.clear();
         thermalReductionByPlayer.clear();
+        activeFitsByPlayer.clear();
+    }
+
+    public EffectBridge.ActiveFit getActiveFit(UUID playerId) {
+        if (playerId == null) return EffectBridge.ActiveFit.EMPTY;
+        return activeFitsByPlayer.getOrDefault(playerId, EffectBridge.ActiveFit.EMPTY);
     }
 
     // ---- Authorization & Master Pattern Checks ----
@@ -572,27 +587,40 @@ public class TailorManager extends Manager implements Listener {
                 : 1.0;
 
         double bonusArmor = 0.0;
+        double hatArmor = 0.0;
         double bonusSpeed = 0.0;
         double fallRed = 0.0;
         double thermalRed = 0.0;
         double hydroEff = 0.0;
+        double maskRed = 0.0;
 
-        for (ItemStack piece : player.getInventory().getArmorContents()) {
+        PlayerInventory inv = player.getInventory();
+        ItemStack chest = inv.getChestplate();
+        boolean hasChestGarment = GarmentItem.isGarment(chest);
+        ItemStack[] armor = inv.getArmorContents();
+
+        for (int slotIdx = 0; slotIdx < armor.length; slotIdx++) {
+            ItemStack piece = armor[slotIdx];
             if (!GarmentItem.isGarment(piece)) continue;
             double condMult = GarmentItem.getConditionMultiplier(piece);
             if (condMult <= 0.0) continue;
 
+            boolean isHelmetSlot = (slotIdx == 3);
             QualityTier tier = GarmentItem.getQualityTier(piece);
             for (String infId : GarmentItem.getInfusionIds(piece)) {
                 Infusion inf = infusions.get(infId);
                 if (inf == null || inf.getType() == Infusion.EffectType.POCKETS) continue;
                 double val = inf.effectValue(tier) * condMult * synergyMult;
                 switch (inf.getType()) {
-                    case ARMOR -> bonusArmor += val;
+                    case ARMOR -> {
+                        bonusArmor += val;
+                        if (isHelmetSlot) hatArmor += val;
+                    }
                     case SPEED -> bonusSpeed += val;
                     case FALL_REDUCTION -> fallRed += val;
                     case THERMAL_REDUCTION -> thermalRed += val;
                     case HYDRO -> hydroEff += val;
+                    case MASK_FILTER -> maskRed += val;
                     default -> {}
                 }
             }
@@ -601,12 +629,25 @@ public class TailorManager extends Manager implements Listener {
         fallRed = Math.min(0.75, fallRed);
         thermalRed = Math.min(0.75, thermalRed);
         hydroEff = Math.min(1.0, hydroEff);
+        maskRed = Math.min(0.80, maskRed);
 
         if (thermalRed > 0.0) {
             thermalReductionByPlayer.put(player.getUniqueId(), thermalRed);
         } else {
             thermalReductionByPlayer.remove(player.getUniqueId());
         }
+
+        EffectBridge.ActiveFit fit = new EffectBridge.ActiveFit(
+                Math.min(0.30, bonusArmor * 0.04),
+                Math.min(0.30, bonusArmor * 0.03 + fallRed * 0.25),
+                Math.min(0.20, hatArmor * 0.08),
+                maskRed >= 0.40,
+                Math.min(0.65, fallRed * 1.15),
+                Math.min(0.60, bonusArmor * 0.12),
+                maskRed,
+                hasChestGarment
+        );
+        activeFitsByPlayer.put(player.getUniqueId(), fit);
 
         applyModifier(player, Attribute.ARMOR, modArmor, bonusArmor, AttributeModifier.Operation.ADD_NUMBER);
         applyModifier(player, Attribute.MOVEMENT_SPEED, modSpeed, bonusSpeed, AttributeModifier.Operation.MULTIPLY_SCALAR_1);
@@ -636,6 +677,7 @@ public class TailorManager extends Manager implements Listener {
 
     private void stripPlayerAttributes(Player player) {
         thermalReductionByPlayer.remove(player.getUniqueId());
+        activeFitsByPlayer.remove(player.getUniqueId());
         removeMod(player, Attribute.ARMOR, modArmor);
         removeMod(player, Attribute.MOVEMENT_SPEED, modSpeed);
         removeMod(player, Attribute.FALL_DAMAGE_MULTIPLIER, modFall);
@@ -654,7 +696,43 @@ public class TailorManager extends Manager implements Listener {
 
     // ---- Worn Cargo Pockets (/swag pockets) ----
 
+    public boolean hasNonEmptyPockets(ItemStack stack) {
+        if (!GarmentItem.isGarment(stack)) return false;
+        String gUuid = GarmentItem.getGarmentUuid(stack);
+        if (gUuid == null || gUuid.isBlank()) return false;
+        return activeOpenPocketUuids.contains(gUuid)
+                || CitySwag.getDatabaseManager().getPocketItemCount(gUuid) > 0;
+    }
+
+    public void closeOpenPocketsIfAny(Player player) {
+        if (player == null) return;
+        if (player.getOpenInventory().getTopInventory().getHolder() instanceof PocketsGui pGui) {
+            flushAndReleasePockets(player, pGui);
+            player.closeInventory();
+        }
+    }
+
+    private boolean isRestrictedByPolice(Player player) {
+        if (player.hasMetadata("friskConceal") || player.hasMetadata("friskInventoryLocked")) {
+            return true;
+        }
+        Plugin police = Bukkit.getPluginManager().getPlugin("CityPolice");
+        if (police != null && police.isEnabled()) {
+            try {
+                Object cuffed = police.getClass().getMethod("isCuffed", Player.class).invoke(police, player);
+                if (Boolean.TRUE.equals(cuffed)) return true;
+                Object frisking = police.getClass().getMethod("isFrisking", Player.class).invoke(police, player);
+                if (Boolean.TRUE.equals(frisking)) return true;
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
     public void openWornPockets(Player player) {
+        if (isRestrictedByPolice(player)) {
+            Text.send(player, "pockets-cuffed");
+            return;
+        }
         ItemStack shirt = player.getInventory().getChestplate();
         ItemStack pants = player.getInventory().getLeggings();
 
@@ -741,6 +819,250 @@ public class TailorManager extends Manager implements Listener {
             }
         } finally {
             activeOpenPocketUuids.removeAll(pGui.openGarmentUuids());
+        }
+    }
+
+    /**
+     * Extracts all items matching {@code filter} out of {@code player}'s worn Shirt & Pants Cargo Pockets
+     * (used by CityPolice Frisk to inspect & pull contraband hidden in pockets).
+     */
+    public List<ItemStack> extractMatchingFromWornPockets(Player player, Predicate<ItemStack> filter) {
+        closeOpenPocketsIfAny(player);
+        List<ItemStack> extracted = new ArrayList<>();
+        PlayerInventory inv = player.getInventory();
+        extractFromSingleGarment(inv.getChestplate(), filter, extracted);
+        extractFromSingleGarment(inv.getLeggings(), filter, extracted);
+        return extracted;
+    }
+
+    private void extractFromSingleGarment(ItemStack garment, Predicate<ItemStack> filter, List<ItemStack> out) {
+        if (!GarmentItem.isGarment(garment)) return;
+        String gUuid = GarmentItem.getGarmentUuid(garment);
+        if (gUuid == null || gUuid.isBlank()) return;
+        int cap = Math.max(9, GarmentItem.getPocketCapacity(garment, infusions));
+        ItemStack[] stored = CitySwag.getDatabaseManager().loadPocketItems(gUuid, cap);
+        boolean changed = false;
+        for (int i = 0; i < stored.length; i++) {
+            ItemStack item = stored[i];
+            if (item != null && !item.getType().isAir() && filter.test(item)) {
+                out.add(item.clone());
+                stored[i] = null;
+                changed = true;
+            }
+        }
+        if (changed) {
+            int remaining = CitySwag.getDatabaseManager().savePocketItems(gUuid, stored);
+            if (remaining <= 0) {
+                GarmentItem.clearEmptyPocketState(garment, infusions);
+            } else {
+                GarmentItem.refreshLore(garment, infusions);
+            }
+        }
+    }
+
+    /**
+     * Places {@code items} back into {@code player}'s worn Shirt & Pants Cargo Pockets where capacity permits
+     * (used by CityPolice when returning unfound contraband after a frisk), returning any overflow stacks.
+     */
+    public List<ItemStack> returnItemsToWornPockets(Player player, List<ItemStack> items) {
+        closeOpenPocketsIfAny(player);
+        List<ItemStack> remaining = new ArrayList<>();
+        for (ItemStack it : items) {
+            if (it != null && !it.getType().isAir()) {
+                remaining.add(it.clone());
+            }
+        }
+        if (remaining.isEmpty()) return List.of();
+
+        PlayerInventory inv = player.getInventory();
+        remaining = putIntoSingleGarment(inv.getChestplate(), remaining);
+        if (!remaining.isEmpty()) {
+            remaining = putIntoSingleGarment(inv.getLeggings(), remaining);
+        }
+        return remaining;
+    }
+
+    private List<ItemStack> putIntoSingleGarment(ItemStack garment, List<ItemStack> incoming) {
+        if (!GarmentItem.isGarment(garment) || GarmentItem.getConditionPercent(garment) <= 0) {
+            return incoming;
+        }
+        int cap = GarmentItem.getPocketCapacity(garment, infusions);
+        if (cap <= 0) return incoming;
+
+        String gUuid = GarmentItem.ensureGarmentUuid(garment);
+        ItemStack[] slots = CitySwag.getDatabaseManager().loadPocketItems(gUuid, cap);
+        List<ItemStack> leftovers = new ArrayList<>();
+        boolean changed = false;
+
+        for (ItemStack stack : incoming) {
+            if (stack == null || stack.getType().isAir()) continue;
+            if (isBlockedForPockets(stack)) {
+                leftovers.add(stack);
+                continue;
+            }
+            int rem = stack.getAmount();
+            int maxStack = stack.getMaxStackSize();
+            for (int i = 0; i < cap && rem > 0; i++) {
+                ItemStack cur = slots[i];
+                if (cur != null && cur.isSimilar(stack) && cur.getAmount() < maxStack) {
+                    int add = Math.min(rem, maxStack - cur.getAmount());
+                    cur.setAmount(cur.getAmount() + add);
+                    rem -= add;
+                    changed = true;
+                }
+            }
+            for (int i = 0; i < cap && rem > 0; i++) {
+                if (slots[i] == null || slots[i].getType().isAir()) {
+                    ItemStack copy = stack.clone();
+                    int put = Math.min(rem, maxStack);
+                    copy.setAmount(put);
+                    slots[i] = copy;
+                    rem -= put;
+                    changed = true;
+                }
+            }
+            if (rem > 0) {
+                ItemStack over = stack.clone();
+                over.setAmount(rem);
+                leftovers.add(over);
+            }
+        }
+
+        if (changed) {
+            CitySwag.getDatabaseManager().savePocketItems(gUuid, slots);
+            GarmentItem.refreshLore(garment, infusions);
+        }
+        return leftovers;
+    }
+
+    /**
+     * Spills and deletes all items stored under {@code garment}'s Cargo Pockets, resetting its pocket lore/UUID.
+     */
+    public List<ItemStack> spillAllPocketItems(ItemStack garment, Set<String> alreadySpilled) {
+        if (!GarmentItem.isGarment(garment)) return List.of();
+        String gUuid = GarmentItem.getGarmentUuid(garment);
+        if (gUuid == null || gUuid.isBlank()) return List.of();
+        if (alreadySpilled != null && !alreadySpilled.add(gUuid)) {
+            GarmentItem.clearEmptyPocketState(garment, infusions);
+            return List.of();
+        }
+        int cap = Math.max(9, GarmentItem.getPocketCapacity(garment, infusions));
+        ItemStack[] stored = CitySwag.getDatabaseManager().loadPocketItems(gUuid, cap);
+        List<ItemStack> drops = new ArrayList<>();
+        for (ItemStack it : stored) {
+            if (it != null && !it.getType().isAir()) {
+                drops.add(it);
+            }
+        }
+        CitySwag.getDatabaseManager().savePocketItems(gUuid, new ItemStack[0]);
+        GarmentItem.clearEmptyPocketState(garment, infusions);
+        return drops;
+    }
+
+    // ---- Unequip Lock (Non-Empty Cargo Pockets) & Death Drop Spill (keepInventory: false) ----
+
+    private static EquipmentSlot resolveEquippableTargetSlot(ItemStack stack) {
+        if (stack == null || stack.getType().isAir()) return null;
+        try {
+            Equippable eq = stack.getData(DataComponentTypes.EQUIPPABLE);
+            if (eq != null) {
+                return eq.slot();
+            }
+        } catch (Throwable ignored) {}
+        String name = stack.getType().name();
+        if (name.endsWith("_CHESTPLATE") || stack.getType() == Material.ELYTRA) return EquipmentSlot.CHEST;
+        if (name.endsWith("_LEGGINGS")) return EquipmentSlot.LEGS;
+        return null;
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onArmorSlotUnequipClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        boolean isArmorSlot = event.getSlotType() == InventoryType.SlotType.ARMOR
+                || (event.getClickedInventory() instanceof PlayerInventory
+                    && (event.getSlot() == 37 || event.getSlot() == 38));
+        if (!isArmorSlot) return;
+
+        ItemStack current = event.getCurrentItem();
+        if (hasNonEmptyPockets(current)) {
+            event.setCancelled(true);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "pocket-unequip-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onArmorSlotUnequipDrag(InventoryDragEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        for (int rawSlot : event.getRawSlots()) {
+            if (event.getView().getSlotType(rawSlot) == InventoryType.SlotType.ARMOR) {
+                ItemStack existing = event.getView().getItem(rawSlot);
+                if (hasNonEmptyPockets(existing)) {
+                    event.setCancelled(true);
+                    player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                    Text.send(player, "pocket-unequip-blocked");
+                    return;
+                }
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onArmorHotSwapInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack hand = event.getItem();
+        EquipmentSlot targetSlot = resolveEquippableTargetSlot(hand);
+        if (targetSlot != EquipmentSlot.CHEST && targetSlot != EquipmentSlot.LEGS) return;
+
+        Player player = event.getPlayer();
+        ItemStack worn = targetSlot == EquipmentSlot.CHEST
+                ? player.getInventory().getChestplate()
+                : player.getInventory().getLeggings();
+        if (hasNonEmptyPockets(worn)) {
+            event.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+            event.setCancelled(true);
+            player.updateInventory();
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+            Text.send(player, "pocket-unequip-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onDispenserArmorSwap(BlockDispenseArmorEvent event) {
+        if (!(event.getTargetEntity() instanceof Player player)) return;
+        EquipmentSlot targetSlot = resolveEquippableTargetSlot(event.getItem());
+        if (targetSlot == EquipmentSlot.CHEST && hasNonEmptyPockets(player.getInventory().getChestplate())) {
+            event.setCancelled(true);
+        } else if (targetSlot == EquipmentSlot.LEGS && hasNonEmptyPockets(player.getInventory().getLeggings())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDeathSpillPockets(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+        closeOpenPocketsIfAny(player);
+        if (event.getKeepInventory()) {
+            return;
+        }
+        Set<String> spilledUuids = new HashSet<>();
+        List<ItemStack> extraDrops = new ArrayList<>();
+        for (ItemStack drop : event.getDrops()) {
+            if (GarmentItem.isGarment(drop)) {
+                extraDrops.addAll(spillAllPocketItems(drop, spilledUuids));
+            }
+        }
+        ItemStack wornChest = player.getInventory().getChestplate();
+        if (GarmentItem.isGarment(wornChest)) {
+            extraDrops.addAll(spillAllPocketItems(wornChest, spilledUuids));
+        }
+        ItemStack wornLegs = player.getInventory().getLeggings();
+        if (GarmentItem.isGarment(wornLegs)) {
+            extraDrops.addAll(spillAllPocketItems(wornLegs, spilledUuids));
+        }
+        if (!extraDrops.isEmpty()) {
+            event.getDrops().addAll(extraDrops);
         }
     }
 
@@ -877,6 +1199,29 @@ public class TailorManager extends Manager implements Listener {
         Double reduction = thermalReductionByPlayer.get(player.getUniqueId());
         if (reduction != null && reduction > 0.0) {
             event.setDamage(Math.max(0.0, event.getDamage() * (1.0 - reduction)));
+        }
+    }
+
+    /**
+     * Applies projectile & explosion damage reduction from Kevlar Lining / Padded Soles against
+     * vanilla projectiles, WeaponMechanics guns, and explosions whenever CityArmory is not active
+     * (CityArmory reads {@code getActiveFit} directly through TacticalArmorBridge).
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onProjectileAndBlastDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (Bukkit.getPluginManager().isPluginEnabled("CityArmory")
+                || Bukkit.getPluginManager().isPluginEnabled("CityGuns")) {
+            return;
+        }
+        EffectBridge.ActiveFit fit = activeFitsByPlayer.get(player.getUniqueId());
+        if (fit == null) return;
+        EntityDamageEvent.DamageCause cause = event.getCause();
+        if (cause == EntityDamageEvent.DamageCause.PROJECTILE && fit.projectileBonus() > 0.0) {
+            event.setDamage(Math.max(0.0, event.getDamage() * (1.0 - fit.projectileBonus())));
+        } else if ((cause == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                || cause == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION) && fit.impactBonus() > 0.0) {
+            event.setDamage(Math.max(0.0, event.getDamage() * (1.0 - fit.impactBonus())));
         }
     }
 

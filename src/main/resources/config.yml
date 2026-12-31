@@ -97,6 +97,8 @@ lang:
   infusion-slots-full: "<red>This item already has the max number of upgrades."
   no-cargo-pockets: "<yellow>You aren't wearing a shirt or pants with Cargo Pockets."
   pockets-busy: "<red>Those pockets are already open."
+  pockets-cuffed: "<red>You can't open your pockets right now."
+  pocket-unequip-blocked: "<red>Empty your pockets (/swag pockets) before taking this off."
   pocket-item-blocked: "<red>You can't put containers, backpacks, or clothes inside pockets."
   pocket-garment-frayed: "<red>This item is at 0% condition. Repair it at a Loom before adding items."
   garment-frayed: "<yellow>Your <white>%name%</white> hit <red>0% condition</red>. Repair it at a Loom to restore its stats."

@@ -635,15 +635,16 @@ public final class SwagDialogs {
 
                 guidePage(player, "<light_purple>4. Upgrades", "<light_purple>Upgrades & Pockets",
                         "<white>1. Adding Upgrades (Max 2)</white>\n"
-                                + "<gray>Select up to 2 upgrades while crafting, or add them to existing clothes later in <white>Add Upgrades</white>:</gray>\n"
+                                + "<gray>Select up to 2 upgrades while crafting, or add them later in <white>Add Upgrades</white>:</gray>\n"
                                 + "<gray>- <white>Cargo Pockets</white> (Shirt/Pants): 3 / 6 / 9 extra slots\n"
-                                + "- <white>Kevlar Lining</white>: +0.5 to +1.5 Armor\n"
+                                + "- <white>Kevlar Lining</white>: +0.5 to +1.5 Armor, bullet/blast & bleeding protection\n"
                                 + "- <white>Running Soles</white> (Pants/Boots): +2% to +5% Walk Speed\n"
-                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage\n"
+                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage & broken leg protection\n"
                                 + "- <white>Thermal Lining</white>: -15% to -30% Fire & Freeze Damage\n"
-                                + "- <white>Waterproof Lining</white>: +15% to +35% Swim Speed & Air</gray>\n\n"
-                                + "<white>2. Using Pockets</white>\n"
-                                + "<gray>Equip Cargo clothes and run <white>/swag pockets</white>. Items stay inside that piece of clothing if traded or dropped.</gray>"),
+                                + "- <white>Waterproof Lining</white>: +15% to +35% Swim Speed & Air\n"
+                                + "- <white>Filtered Mask</white> (Hat): -25% to -65% airborne illness & spice fume risk</gray>\n\n"
+                                + "<white>2. Pocket Rules</white>\n"
+                                + "<gray>Open worn pockets with <white>/swag pockets</white>. Empty your pockets before taking clothes off. Dying in a drop-items zone spills pocket items onto the ground. Police frisks and pickpockets can reach worn clothes and pockets.</gray>"),
 
                 guidePage(player, "<yellow>5. Repairs", "<yellow>Condition & Repairs",
                         "<white>1. Condition Never Breaks Items</white>\n"
