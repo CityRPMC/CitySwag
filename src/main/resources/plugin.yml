@@ -11,6 +11,9 @@ commands:
     aliases: [cityswag]
     usage: /swag
 permissions:
+  cityswag.command.guide:
+    description: Open the in-game /swag guide preview dialog.
+    default: true
   cityswag.use:
     description: Access Cargo Pockets, repair clothes at a Loom, open the Guide, and browse the Lookbook.
     default: op

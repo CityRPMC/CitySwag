@@ -1134,84 +1134,102 @@ public final class SwagDialogs {
 
     public static void openGuide(Player player) {
         List<Dialog> pages = List.of(
-                guidePage(player, "<gold>1. Painting", "<gold>Painting Clothes, Jewelry & Bags (Artists)",
-                        "<white>1. Open the Menu</white>\n"
-                                + "<gray>Artists can Sneak + Right-Click any Loom to design and craft items (normal right-click still opens vanilla banner patterns).</gray>\n\n"
+                guidePage(player, "<gold>1. Painting", "<gold>1. Painting Clothes, Jewelry & Bags (Artists)",
+                        "<white>1. Open the Studio Menu</white>\n"
+                                + "<gray>Artists can Sneak + Right-Click any Loom to design and craft items (a normal right-click still opens vanilla banner patterns).</gray>\n\n"
                                 + "<white>2. Pick a Category & Template</white>\n"
-                                + "<gray>Switch tabs between <white>Clothes</white> (Hats, Shirts, Pants, Boots), <light_purple>Jewelry</light_purple> (Eyewear, Neck, Wrist, Rings, Pins), and <gold>Bags</gold> (Backpacks, Duffels, Briefcases).</gray>\n\n"
+                                + "<gray>Switch tabs between <white>Clothes</white> (Hats, Shirts, Pants, Boots), <light_purple>Jewelry</light_purple> (Eyewear, Neck, Wrist, Rings, Pins), and <gold>Wearable Bags</gold> (Backpacks, Duffels, Briefcases).</gray>\n\n"
                                 + "<white>3. Paint on the 3-Map Canvas</white>\n"
-                                + "<gray>Hold right-click on the center map to paint. Jewelry and Bags use a zoomed 16x16 pixel grid for fine detail.</gray>\n\n"
-                                + "<white>4. Preview & Colorways</white>\n"
-                                + "<gray>Click <white>LAYERS</white> or <white>TEST FIT</white> on the left map to preview in 3D. In <white>Saved Drafts</white>, press <white>Q</white> on any draft to clone a new colorway in one click.</gray>"),
+                                + "<gray>Hold right-click on the center map to draw, left-click to eyedropper a color, and press Q to undo. Jewelry and Bags use a zoomed 16x16 pixel grid for crisp small details.</gray>\n\n"
+                                + "<white>4. 3D Preview & Colorway Cloning</white>\n"
+                                + "<gray>Click <white>LAYERS</white> or <white>TEST FIT</white> on the left map to preview your outfit in 3D. In <white>Saved Drafts</white>, press <white>Q</white> on any draft to clone a new colorway while keeping all shading intact.</gray>"),
 
-                guidePage(player, "<aqua>2. Publishing", "<aqua>Publishing & Brands",
-                        "<white>1. Coverage Requirement</white>\n"
-                                + "<gray>Paint at least 15% of the item, then click <white>MAKE</white> on the palette map (or Shift + Left-Click a saved draft).</gray>\n\n"
+                guidePage(player, "<aqua>2. Publishing", "<aqua>2. Publishing, Brands & Set Bonuses",
+                        "<white>1. Minimum Paint Coverage</white>\n"
+                                + "<gray>Paint at least <white>15%</white> of the template, then click <white>MAKE</white> on the palette map (or Shift + Left-Click any saved draft).</gray>\n\n"
                                 + "<white>2. Personal vs Company Brands</white>\n"
-                                + "<gray>Publish as <white>Independent</white> (only you can craft it) or pick a <gold>/corp</gold> company you work for so authorized employees can craft it.</gray>\n\n"
-                                + "<white>3. Set Bonuses & Copy Limits</white>\n"
-                                + "<gray>Matching <white>Brand + Collection</white> clothes give +10% stats at 4 pieces (matching jewelry can fill in for 1 clothing slot, or boost 4 clothes + jewelry to <gold>+15%</gold>). Set <white>Max Copies</white> to 0 for Unlimited or 1+ for Limited Editions.</gray>"),
+                                + "<gray>Publish as <white>Independent</white> (only you or pattern holders can craft it) or publish under a <gold>/corp</gold> company you work for so authorized employees can craft and sell it.</gray>\n\n"
+                                + "<white>3. Brand Set Bonuses (+10% & +15%)</white>\n"
+                                + "<gray>Wearing 4 clothes from the same <white>Brand + Collection</white> boosts clothing upgrade stats by <green>+10%</green>. Matching jewelry can fill in for 1 missing clothing piece, or upgrade a full 4-piece clothing set + matching jewelry to <gold>+15%</gold>.</gray>\n\n"
+                                + "<white>4. Unlimited vs Limited Editions</white>\n"
+                                + "<gray>Set <white>Max Copies</white> to <white>0</white> for Unlimited shop stock, or <white>1+</white> for numbered Limited Editions (such as #1/10) that cannot have patterns printed.</gray>"),
 
-                guidePage(player, "<green>3. Crafting", "<green>Crafting & Quality",
-                        "<white>1. Crafting at a Loom</white>\n"
-                                + "<gray>Open <white>Tailor</white> at any Loom to craft physical copies. Clothes and Bags use fabric, string, and dyes; stat Jewelry (<white>Eyewear, Neck, Wrist, Ring</white>) uses 8 to 1,728 blocks of Copper, Lapis, Gold, Emerald, or Diamond (or Azalite Ingots). Pins use <white>2x Iron Ingot + 1x Dye</white>.</gray>\n\n"
-                                + "<white>2. Clothing & Bag Quality Tiers</white>\n"
-                                + "<gray>- <white>Standard (45)</white>: Leather (6-slot Bag)\n"
-                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool (9-slot Bag)\n"
-                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute (18-slot Bag)</gray>\n\n"
-                                + "<white>3. 16-Use Patterns & /corp Roles</white>\n"
-                                + "<gray>Company owners can grant <gold>Tailor Garments</gold> and <gold>Print Patterns</gold> in <white>/corp</white> roles. Patterns work for Unlimited clothes, jewelry, and bags at a Loom or inside Factories.</gray>"),
+                guidePage(player, "<green>3. Crafting", "<green>3. Crafting Clothes & Wearable Bags",
+                        "<white>1. Crafting at a Loom (Artists)</white>\n"
+                                + "<gray>Artists open <white>Tailor</white> at any Loom to craft physical copies. Clothes and Wearable Bags use fabric, string, and dyes matched to the colors you painted.</gray>\n\n"
+                                + "<white>2. Quality Tiers & Bag Capacities</white>\n"
+                                + "<gray>- <white>Standard (45)</white>: Leather (120 hits | <aqua>6-slot</aqua> Bag)\n"
+                                + "- <aqua>Refined (72)</aqua>: Rabbit Hide or White Wool (240 hits | <aqua>9-slot</aqua> Bag)\n"
+                                + "- <gold>Prime (95)</gold>: Phantom Membrane or Turtle Scute (420 hits | <gold>18-slot</gold> Bag)</gray>\n\n"
+                                + "<white>3. 16-Use Patterns & /corp Permissions</white>\n"
+                                + "<gray>Company owners can grant <gold>Tailor Garments</gold>, <gold>Print Patterns</gold>, and <gold>Manage Factories</gold> in <white>/corp</white> roles. 16-use Patterns work for Unlimited clothes, bags, and base jewelry at a Loom or inside Factories.</gray>"),
 
-                guidePage(player, "<light_purple>4. Upgrades", "<light_purple>Upgrades & Pockets",
-                        "<white>1. Clothing Upgrades (Max 2)</white>\n"
-                                + "<gray>Select up to 2 upgrades while crafting clothes, or add them later in <white>Add Upgrades</white>:</gray>\n"
-                                + "<gray>- <white>Cargo Pockets</white> (Shirt/Pants): 3 / 6 / 9 extra slots\n"
-                                + "- <white>Kevlar Lining</white>: +0.5 to +1.5 Armor, bullet/blast & bleeding protection\n"
+                guidePage(player, "<light_purple>4. Upgrades", "<light_purple>4. Clothing Upgrades & Pockets",
+                        "<white>1. Clothing Upgrades (Max 2 per Piece)</white>\n"
+                                + "<gray>Add up to 2 upgrades while crafting clothes, or add them later in <white>Add Upgrades</white>:</gray>\n"
+                                + "<gray>- <white>Cargo Pockets</white> (Shirt/Pants): 3 / 6 / 9 extra storage slots\n"
+                                + "- <white>Kevlar Lining</white>: +0.5 to +1.5 Armor, bullet/blast & bleeding defense\n"
                                 + "- <white>Running Soles</white> (Pants/Boots): +2% to +5% Walk Speed\n"
-                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage & leg protection\n"
+                                + "- <white>Padded Soles</white> (Pants/Boots): -10% to -25% Fall Damage & broken-leg resist\n"
                                 + "- <white>Thermal Lining</white>: -15% to -30% Fire & Freeze Damage\n"
-                                + "- <white>Waterproof Lining</white>: +15% to +35% Swim Speed & Air\n"
+                                + "- <white>Waterproof Lining</white>: +15% to +35% Swim Speed & Underwater Air\n"
                                 + "- <white>Filtered Mask</white> (Hat): -25% to -65% airborne illness & spice fume risk</gray>\n\n"
-                                + "<white>2. Pocket & Bag Rules</white>\n"
-                                + "<gray>Open worn pockets and bags with <white>/swag pockets</white> (or <white>/swag bag</white>). Empty them before unequipping. Dying in a drop-items zone spills contents onto the ground.</gray>"),
+                                + "<white>2. Pocket & Bag Rules (/swag pockets)</white>\n"
+                                + "<gray>Open worn pockets and your equipped Wearable Bag anytime with <white>/swag pockets</white> or <white>/swag bag</white>. You must empty pockets and bags before taking them off. Dying in a drop-items zone spills pocket and bag contents onto the ground, and police frisks search worn pockets and bags for contraband.</gray>"),
 
-                guidePage(player, "<yellow>5. Repairs", "<yellow>Condition & Repairs",
-                        "<white>1. Condition Never Breaks Items</white>\n"
-                                + "<gray>Custom clothes and bags never break or disappear. Combat, fall, and fire hits slowly lower clothing Condition (solid metal jewelry does not lose Condition).</gray>\n\n"
-                                + "<white>2. Low Condition</white>\n"
-                                + "<gray>Below <yellow>50%</yellow>, upgrade stats run at half strength. At <red>0%</red>, stats pause and pockets only let you take items out until repaired.</gray>\n\n"
-                                + "<white>3. Repairing at a Loom</white>\n"
-                                + "<gray>Open <white>Repair Clothes</white> at any Loom (<white>/swag repair</white>) with <white>2x String</white> and <white>1x Water Bottle</white> (returns your empty bottle) to restore 100%.</gray>"),
+                guidePage(player, "<yellow>5. Repairs", "<yellow>5. Condition & Repairs",
+                        "<white>1. Items Never Break</white>\n"
+                                + "<gray>Custom clothes and bags never break or disappear. Combat, fall, and fire hits slowly lower clothing Condition over time. Solid metal jewelry and pins never lose Condition.</gray>\n\n"
+                                + "<white>2. Low Condition Penalties</white>\n"
+                                + "<gray>Below <yellow>50% Condition</yellow>, clothing upgrades run at half strength. At <red>0% Condition</red>, stats pause and Cargo Pockets only let you take items out until repaired.</gray>\n\n"
+                                + "<white>3. Repairing at Any Loom (/swag repair)</white>\n"
+                                + "<gray>Any player can stand near a Loom and open <white>Repair Clothes</white> (<white>/swag repair</white>) with <white>2x String</white> and <white>1x Water Bottle</white> (your empty glass bottle is returned) to restore an item to 100%.</gray>"),
 
-                guidePage(player, "<gold>6. Factories", "<gold>Factories & Shops",
-                        "<white>1. Building a Factory</white>\n"
+                guidePage(player, "<gold>6. Factories", "<gold>6. Factories, Minetorio Power & Shops",
+                        "<white>1. Building a Factory (Artists)</white>\n"
                                 + "<gray>Place two Barrels on opposite sides of a Loom: <white>[Barrel] [Loom] [Barrel]</white>. Sneak + Right-Click the Loom and click <gold>Set Up Factory</gold> (costs <white>2x Advanced Spare Parts</white> from Minetorio).</gray>\n\n"
-                                + "<white>2. Running Batches & Minetorio Power</white>\n"
-                                + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Jewelry Material (8 / 16 / 32 max), and press Start. Placing an authorized <aqua>Minetorio Battery</aqua> next to the Loom runs the factory <white>1.5x faster</white> with <white>50% less Tune-Up wear</white>.</gray>\n\n"
-                                + "<white>3. Maintenance & Retail Shops</white>\n"
-                                + "<gray>Every 32 wear points, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
+                                + "<white>2. Running Batches & Jewelry Material</white>\n"
+                                + "<gray>Right-click the Factory Loom to pick Quality, Clothing Upgrades, and Factory Jewelry Material, then press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel. Factories craft Unlimited clothes, bags, pins, and base <white>8 / 16 / 32</white> jewelry (64 to 1,728 pieces must be hand-crafted by an Artist).</gray>\n\n"
+                                + "<white>3. Minetorio Power & Tune-Ups</white>\n"
+                                + "<gray>Placing an authorized <aqua>Minetorio Battery</aqua> directly next to the Factory Loom overclocks it to run <green>1.5x faster</green> with <green>50% less Tune-Up wear</green>. Every 32 wear points, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
 
-                guidePage(player, "<aqua>7. Closet & Shops", "<aqua>Closet, Inspect & Mannequins",
+                guidePage(player, "<aqua>7. Closet & Shops", "<aqua>7. Closet, Inspect & Mannequins",
                         "<white>1. Wardrobe Closet (/swag closet)</white>\n"
-                                + "<gray>Save up to 5 empty-pocketed outfits (clothes, jewelry, and bags) in your Closet. View them anywhere, and stand near a Loom outside combat to swap in one click.</gray>\n\n"
+                                + "<gray>Store up to <white>5</white> full outfits (clothes, jewelry, and empty-pocketed bags) in your Closet. Browse and rename slots anywhere, and stand near a Loom outside combat to swap your whole outfit in one click.</gray>\n\n"
                                 + "<white>2. Inspect Player Outfits (/swag inspect)</white>\n"
-                                + "<gray>Look at any player and run <white>/swag inspect</white> to view their clothes, equipped jewelry & bag, set bonus, and jump straight to that brand in the Lookbook.</gray>\n\n"
+                                + "<gray>Look at any player and run <white>/swag inspect</white> (or <white>/swag inspect &lt;player&gt;</white>) to view all 10 clothing, jewelry, and bag slots, their active set bonus, total jewelry weight, and click any piece to view that brand in the Lookbook.</gray>\n\n"
                                 + "<white>3. Storefront Mannequins (/swag mannequin)</white>\n"
-                                + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to create a shop display (max 4 per chunk). Customers right-click it to preview the outfit on themselves.</gray>"),
+                                + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to register a shop showcase (max 4 per chunk). Customers right-click it to preview the outfit on their own character in third-person (F5).</gray>"),
 
-                guidePage(player, "<light_purple>8. Jewelry & Bags", "<light_purple>Jewelry Materials, Melting & Bags",
-                        "<white>1. 6 Jewelry Materials (8 to 1,728 Milestones)</white>\n"
-                                + "<gray>Craft Eyewear, Neck, Wrist, and Rings from <white>Copper, Lapis, Gold, Emerald, Diamond</white> blocks, or <white>Azalite Ingots</white> across 7 strict milestones (<white>8, 16, 32, 64, 256, 576, 1,728</white>). Artists can add more ore step-by-step in <white>Add Upgrades</white>. Duplicate materials give <white>100% / 25% / 10%</white> stats, and wearing over 64 weight units slows walk speed (up to -18%).</gray>\n\n"
-                                + "<white>2. Material Perks & 85% Melting (/swag melt)</white>\n"
-                                + "<gray>- <white>Copper</white>: Factory speed, CityMines bonus ore & repair speed\n"
-                                + "- <white>Lapis</white>: Gun recoil reduction, flash shield, steady timing & XP\n"
-                                + "- <white>Gold</white>: Boosts worn clothing upgrades, lowers wear & PvP trophy chance\n"
-                                + "- <white>Emerald</white>: +0.5 to +4.0 Luck & LiteFish sale bonus\n"
-                                + "- <white>Diamond</white>: Armor Toughness, bullet/blast, bleed/crash & wear resist\n"
-                                + "- <white>Azalite</white>: +0.25 to +2.0 Hearts, bullet/headshot resist, mine bonus & 0.6x light weight\n"
-                                + "Use <white>/swag melt</white> at a Loom to melt unequipped jewelry for <white>85%</white> back (rounded down).</gray>\n\n"
-                                + "<white>3. Primary Wedding Ring & Wearable Bags</white>\n"
-                                + "<gray>You can protect <white>1 Primary Wedding Ring</white> on death in <white>/swag jewelry</white> while actively married (if you divorce, you keep the ring, but wedding protection ends). Wearable Bags add <white>6 / 9 / 18</white> slots in <white>/swag pockets</white>.</gray>")
+                guidePage(player, "<light_purple>8. Jewelry Sink", "<light_purple>8. Jewelry Crafting, Milestones & Weight",
+                        "<white>1. 6 Accessory Slots & 3D Toggle (/swag jewelry)</white>\n"
+                                + "<gray>Equip <white>Eyewear, Neck, Bag, Wrist, Ring</white>, and <white>Pin</white> items in <white>/swag jewelry</white>. Toggle up to <white>3</white> of your Eyewear, Neck, Bag, and Wrist items to render visibly in 3D on your character while keeping perks active on all slots.</gray>\n\n"
+                                + "<white>2. 6 Materials & 7 Strict Milestones (8 to 1,728)</white>\n"
+                                + "<gray>Eyewear, Neck, Wrist, and Rings are crafted from <white>Copper, Lapis, Gold, Emerald</white>, or <white>Diamond</white> blocks, or <white>Azalite Ingots</white> (1:1 count). Stats jump strictly at <white>8, 16, 32, 64, 256, 576</white>, and <white>1,728</white> units. Artists can craft at any milestone or add more ore step-by-step in <white>Add Upgrades</white>. <white>Pins</white> use <white>2x Iron Ingot + 1x Dye</white> (cosmetic, 0 weight).</gray>\n\n"
+                                + "<white>3. Duplicate Materials & Heavy Weight Slowdown</white>\n"
+                                + "<gray>Wearing multiple pieces of the same material gives <white>100%</white> stats on your strongest piece, <white>25%</white> on the 2nd, and <white>10%</white> on the 3rd/4th. Total effective weight up to <white>64 units</white> has <green>0% slowdown</green>; heavier stacks above 64 gradually slow walk speed down to <red>-18%</red> (Running Soles can help offset it).</gray>"),
+
+                guidePage(player, "<gold>9. Jewelry Perks", "<gold>9. All 6 Jewelry Material Perks (8 to 1,728)",
+                        "<#E07A5F>Copper</#E07A5F> <dark_gray>(Block of Copper | 1.25x weight)</dark_gray>\n"
+                                + "<gray>+5% to +25% Factory speed & Tune-Up life, +3% to +20% CityMines bonus ore drop, +4% to +18% mining & vehicle repair speed, plus right-click Wrist watch time.</gray>\n\n"
+                                + "<blue>Lapis</blue> <dark_gray>(Block of Lapis | 1.0x weight)</dark_gray>\n"
+                                + "<gray>-4% to -22% gun recoil, -15% to -50% flashbang & darkness blindness duration, +6% to +24% steadier timing checks, and +10% to +50% XP from orbs.</gray>\n\n"
+                                + "<gold>Gold</gold> <dark_gray>(Block of Gold | 1.25x weight)</dark_gray>\n"
+                                + "<gray>+3% to +20% worn clothing upgrade stats, -15% to -65% clothing Condition wear, and +2% to +12% PvP trophy head drop chance.</gray>\n\n"
+                                + "<green>Emerald</green> <dark_gray>(Block of Emerald | 1.0x weight)</dark_gray>\n"
+                                + "<gray>+0.5 to +4.0 Luck and +3% to +20% bonus cash when selling fish (up to your daily sell cap).</gray>\n\n"
+                                + "<aqua>Diamond</aqua> <dark_gray>(Block of Diamond | 1.0x weight)</dark_gray>\n"
+                                + "<gray>+0.5 to +3.5 Armor Toughness, +3% to +15% bullet & blast defense, +10% to +35% bleed & car crash injury resist, and -20% to -80% clothing wear.</gray>\n\n"
+                                + "<#5B6CFF>Azalite</#5B6CFF> <dark_gray>(Azalite Ingot | 0.6x lightweight)</dark_gray>\n"
+                                + "<gray>+0.25 to +2.0 extra Hearts, +4% to +16% bullet/blast & +3% to +12% headshot defense, and +4% to +22% CityMines bonus drop.</gray>"),
+
+                guidePage(player, "<yellow>10. Melt & Rings", "<yellow>10. 85% Melting, Wedding Rings & Safety",
+                        "<white>1. Melting Down Jewelry for 85% Back (/swag melt)</white>\n"
+                                + "<gray>Stand near any Loom and run <white>/swag melt</white> (or click <gold>Melt Jewelry (85%)</gold>) to melt unequipped stat jewelry in your inventory for <green>85%</green> of its blocks or Azalite Ingots back, rounded down (<white>8->6, 16->13, 32->27, 64->54, 256->217, 576->489, 1,728->1,468</white>). You need enough empty inventory slots so returned stacks never spill onto the ground.</gray>\n\n"
+                                + "<white>2. Primary Wedding Ring & Divorce Rule</white>\n"
+                                + "<gray>Artists can craft a <gold>Matched Wedding Ring Pair</gold> (crafts 2 rings for 2x material cost) for married partners. Players with multiple marriages can set <white>only 1 Primary Protected Wedding Ring</white> in <white>/swag jewelry</white>. Your Primary ring stays protected on death and stops clothing wear within 20 blocks of your spouse. If you <red>divorce</red>, you keep your ring and its stats, <red>but wedding death-protection and the spouse aura end</red>.</gray>\n\n"
+                                + "<white>3. Pickpocketing Default</white>\n"
+                                + "<gray>Pickpocketing does not steal worn clothes or equipped jewelry by default.</gray>")
         );
 
         ActionButton closeBtn = actionBtn("<gray>Close", "", 130, (v, a) -> {
@@ -1225,11 +1243,11 @@ public final class SwagDialogs {
                         .canCloseWithEscape(true)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
                         .body(List.of(DialogBody.plainMessage(Text.mini(
-                                "<gray>Pick a section below to see how clothing, jewelry, wearable bags, pockets, and factories work."), 260)))
+                                "<gray>Pick a section below to explore custom clothing, 6-material jewelry (8 to 1,728), 85% melting, wedding rings, wearable bags, pockets, and factories."), 270)))
                         .build())
                 .type(DialogType.dialogList(RegistrySet.valueSet(RegistryKey.DIALOG, pages))
                         .columns(2)
-                        .buttonWidth(135)
+                        .buttonWidth(145)
                         .exitAction(closeBtn)
                         .build()));
 

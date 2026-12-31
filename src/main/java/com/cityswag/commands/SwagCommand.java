@@ -37,6 +37,13 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
+            if (sender instanceof Player p
+                    && !p.hasPermission("cityswag.use")
+                    && !p.hasPermission("cityswag.design")
+                    && p.hasPermission("cityswag.command.guide")) {
+                SwagDialogs.openGuide(p);
+                return true;
+            }
             Configuration.getConfig().getStringList("lang.help").forEach(line -> sender.sendMessage(Text.mini(line)));
             return true;
         }
@@ -58,7 +65,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 CitySwag.getMenuManager().openAtelier(player);
             }
             case "guide", "handbook" -> {
-                Player player = requireUseOrDesign(sender);
+                Player player = requirePlayer(sender, "cityswag.command.guide");
                 if (player == null) return true;
                 SwagDialogs.openGuide(player);
             }
@@ -319,10 +326,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static boolean hasSubPermission(CommandSender sender, String sub) {
         return switch (sub) {
+            case "guide", "handbook" -> sender.hasPermission("cityswag.command.guide");
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
-            case "atelier", "menu", "guide", "jewelry", "accessories", "accessory", "acc",
+            case "atelier", "menu", "jewelry", "accessories", "accessory", "acc",
                  "melt", "meltdown", "salvage",
                  "bag", "backpack", "pockets", "closet", "wardrobe", "inspect", "fit",
                  "steam", "repair", "lookbook", "designs" ->
