@@ -784,7 +784,7 @@ public class MenuManager extends Manager implements Listener {
         List<NexoHook.IngredientSpec> required = tm.computeTailorIngredients(session);
         List<String> missing = NexoHook.findMissing(player, required);
         List<String> reqLore = new ArrayList<>();
-        reqLore.add("<gray>Proportional CIE L*a*b* dyes + fabrics:");
+        reqLore.add("<gray>Fabrics & color-matched dyes:");
         for (NexoHook.IngredientSpec spec : required) {
             int have = NexoHook.countInStorage(player, spec);
             boolean ok = have >= spec.amount();
