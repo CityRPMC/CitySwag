@@ -58,7 +58,7 @@ public class PaintSession {
 
     private int[] playerSkin;
     @Setter
-    private boolean awaitingChatPrompt = false;
+    private boolean dialogOpen = false;
 
     private UUID activeTestFitPackUuid;
     private String activeTestFitPackId;
@@ -188,7 +188,8 @@ public class PaintSession {
                 || !centerFrame.getWorld().equals(player.getWorld())) {
             return false;
         }
-        if (!awaitingChatPrompt && centerFrame.distanceSquared(player.getLocation()) > maxDistance * maxDistance) {
+        double allowedDist = dialogOpen ? Math.max(maxDistance, 12.0) : maxDistance;
+        if (centerFrame.distanceSquared(player.getLocation()) > allowedDist * allowedDist) {
             return false;
         }
 

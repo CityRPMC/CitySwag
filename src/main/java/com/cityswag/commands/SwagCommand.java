@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
-            "drafts", "layers", "presets", "template", "paint",
+            "atelier", "drafts", "layers", "presets", "template", "paint",
             "make", "lookbook", "designs", "staff", "reload"
     );
 
@@ -43,6 +43,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 CitySwag.getInstance().reload();
                 CitySwag.getDesignManager().refreshUnsyncedBundle();
                 Text.send(sender, "reloaded");
+            }
+            case "atelier", "menu" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                CitySwag.getMenuManager().openAtelier(player);
             }
             case "drafts" -> {
                 Player player = requirePlayer(sender, "cityswag.design");

@@ -8,6 +8,7 @@ import com.cityswag.designs.Preset;
 import com.cityswag.designs.PublishForm;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.VaultHook;
+import com.cityswag.menus.SwagDialogs;
 import com.cityswag.menus.SwagGui;
 import com.cityswag.painting.PaintSession;
 import com.cityswag.utils.Configuration;
@@ -77,13 +78,12 @@ public class MenuManager extends Manager implements Listener {
                 "",
                 "<yellow>Click to choose a preset"), e -> {
             clickSound(player);
-            openPresets(player);
+            openPresets(player, () -> openAtelier(player), "Clothing Atelier");
         });
 
         gui.set(13, SwagGui.item(Material.WRITABLE_BOOK,
                 "<aqua><bold>My Saved Drafts <gray>(" + draftCount + "/" + maxDrafts + ")",
-                "<gray>Resume painting, rename drafts, group",
-                "<gray>pieces into a 4-piece outfit Collection,",
+                "<gray>Resume painting, edit name & collection,",
                 "<gray>or publish a finished draft.",
                 "",
                 "<yellow>Click to view your drafts"), e -> {
@@ -102,12 +102,31 @@ public class MenuManager extends Manager implements Listener {
             openLookbook(player, null, false, 0);
         });
 
+        if (player.hasPermission("cityswag.command.staff")) {
+            gui.set(18, SwagGui.item(Material.RECOVERY_COMPASS, "<red><bold>Staff Moderation",
+                    "<gray>Review or revoke published designs.",
+                    "",
+                    "<yellow>Click to open Staff Menu"), e -> {
+                clickSound(player);
+                openStaff(player, null, 0);
+            });
+        }
+
+        gui.set(22, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
         gui.open(player);
     }
 
     // ---- 2. Starter Preset Picker ----
 
     public void openPresets(Player player) {
+        openPresets(player, () -> openAtelier(player), "Clothing Atelier");
+    }
+
+    public void openPresets(Player player, Runnable onBack, String backLabel) {
         String title = Configuration.getGuis().getString("presets.title", "<dark_gray>New Draft — Choose Starter");
         SwagGui gui = new SwagGui(6, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
@@ -141,9 +160,14 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
-        gui.set(49, SwagGui.item(Material.ARROW, "<gray>Back to Atelier"), e -> {
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to " + backLabel), e -> {
             clickSound(player);
-            openAtelier(player);
+            onBack.run();
+        });
+
+        gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
         });
 
         gui.open(player);
@@ -161,6 +185,13 @@ public class MenuManager extends Manager implements Listener {
         SwagGui gui = new SwagGui(4, Text.mini(rawTitle));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
+        if (drafts.isEmpty()) {
+            gui.set(13, SwagGui.item(Material.BOOK, "<gray>No Saved Drafts Yet",
+                    "<dark_gray>You haven't started any clothing drafts.",
+                    "<gray>Click <gold>+ New Draft</gold> below to choose a",
+                    "<gray>starter silhouette and begin painting."), null);
+        }
+
         int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
         for (int i = 0; i < drafts.size() && i < slots.length; i++) {
             Draft draft = drafts.get(i);
@@ -172,9 +203,8 @@ public class MenuManager extends Manager implements Listener {
                     "<dark_gray>Edited " + edited,
                     "",
                     "<yellow>Left-Click <gray>to paint on 3-map studio",
-                    "<green>Middle / Drop (Q) <gray>to open Publish menu",
-                    "<yellow>Right-Click <gray>to rename draft",
-                    "<aqua>Shift + Left-Click <gray>to set outfit Collection",
+                    "<aqua>Right-Click <gray>to edit Name & Collection",
+                    "<green>Shift + Left-Click <gray>to Publish design",
                     "<red>Shift + Right-Click <gray>to delete draft"
             );
 
@@ -186,19 +216,15 @@ public class MenuManager extends Manager implements Listener {
             ), event -> {
                 ClickType click = event.getClick();
                 if (click == ClickType.SHIFT_RIGHT) {
-                    CitySwag.getDatabaseManager().deleteDraft(player.getUniqueId(), draft.getId());
-                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 0.8f);
-                    Text.send(player, "draft-deleted", "%name%", draft.getName());
-                    openDrafts(player);
-                } else if (click == ClickType.MIDDLE || click == ClickType.DROP) {
                     clickSound(player);
-                    openPublish(player, new PublishForm(draft, draft.getName()));
-                } else if (click == ClickType.SHIFT_LEFT) {
+                    SwagDialogs.openConfirmDeleteDraft(player, draft);
+                } else if (click == ClickType.SHIFT_LEFT || click == ClickType.MIDDLE || click == ClickType.DROP) {
                     clickSound(player);
-                    CitySwag.getPaintManager().promptDraftCollection(player, draft);
+                    PublishForm form = CitySwag.getPaintManager().preparePublishForm(player, draft, null);
+                    openPublish(player, form, () -> openDrafts(player), "My Drafts");
                 } else if (click == ClickType.RIGHT) {
                     clickSound(player);
-                    CitySwag.getPaintManager().promptRenameDraft(player, draft);
+                    SwagDialogs.openEditDraft(player, draft, null);
                 } else if (click == ClickType.LEFT) {
                     player.closeInventory();
                     clickSound(player);
@@ -208,14 +234,20 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
-        gui.set(30, SwagGui.item(Material.BRUSH, "<gold>+ New Draft",
-                "<gray>Start another piece of clothing."), e -> {
-            clickSound(player);
-            openPresets(player);
-        });
-        gui.set(32, SwagGui.item(Material.ARROW, "<gray>Back to Atelier"), e -> {
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
             clickSound(player);
             openAtelier(player);
+        });
+
+        gui.set(31, SwagGui.item(Material.BRUSH, "<gold>+ New Draft",
+                "<gray>Start another piece of clothing."), e -> {
+            clickSound(player);
+            openPresets(player, () -> openDrafts(player), "My Drafts");
+        });
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
         });
 
         gui.open(player);
@@ -280,6 +312,12 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Studio",
+                "<gray>Return to your 3-map studio canvas."), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
         gui.set(47, SwagGui.item(Material.SPONGE, "<yellow>Solo View (Hide Other Slots)",
                 "<gray>Show only the piece you're currently",
                 "<gray>painting over your bare skin."), e -> {
@@ -303,18 +341,31 @@ public class MenuManager extends Manager implements Listener {
             openOutfitLayers(player, session);
         });
 
+        gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
         gui.open(player);
     }
 
     // ---- 5. Phase 2 Publish Blueprint Menu ----
 
     public void openPublish(Player player, PublishForm form) {
+        boolean hasStudio = CitySwag.getPaintManager().getSession(player.getUniqueId()) != null;
+        if (hasStudio) {
+            openPublish(player, form, player::closeInventory, "Studio");
+        } else {
+            openPublish(player, form, () -> openDrafts(player), "My Drafts");
+        }
+    }
+
+    public void openPublish(Player player, PublishForm form, Runnable onBack, String backLabel) {
         String title = Configuration.getGuis().getString("publish.title", "<dark_gray>Publish Clothing Design");
         SwagGui gui = new SwagGui(3, Text.mini(title));
         gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
 
         List<CityCorpHook.CorpSummary> playerCorps = CityCorpHook.getPlayerCorporations(player.getUniqueId());
-        // Refresh brand name if currently linked to a live Corp
         if (form.isCorporate()) {
             CityCorpHook.CorpSummary match = playerCorps.stream()
                     .filter(c -> c.id() == form.getCorpId()).findFirst().orElse(null);
@@ -326,14 +377,14 @@ public class MenuManager extends Manager implements Listener {
             }
         }
 
-        // Slot 10: Design Name
+        // Slot 10: Design Name -> opens unified Blueprint Details Dialog
         gui.set(10, SwagGui.item(Material.NAME_TAG,
                 "<aqua><bold>Name: <white>" + Text.escape(form.getName()),
                 "<gray>Garment Type: <white>" + form.getDraft().getGarment().title(),
                 "",
-                "<yellow>Click to rename in chat"), e -> {
+                "<yellow>Click to edit in dialog"), e -> {
             clickSound(player);
-            CitySwag.getPaintManager().promptPublishName(player);
+            SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
         });
 
         // Slot 11: Brand (Independent <-> CityCorp businesses)
@@ -350,15 +401,20 @@ public class MenuManager extends Manager implements Listener {
         brandLore.add("");
         if (playerCorps.isEmpty()) {
             brandLore.add("<dark_gray>Join or create a /corp to publish under a company.");
+            brandLore.add("<yellow>Click to edit Blueprint Details");
         } else {
-            brandLore.add("<yellow>Click to cycle Brand (" + (playerCorps.size() + 1) + " options)");
+            brandLore.add("<yellow>Left-Click <gray>to cycle Brand (" + (playerCorps.size() + 1) + " options)");
+            brandLore.add("<yellow>Right-Click <gray>to open Blueprint Details dialog");
         }
 
         gui.set(11, SwagGui.item(form.isCorporate() ? Material.GOLD_BLOCK : Material.GOLD_INGOT,
                 "<gold><bold>Brand: <white>" + Text.escape(form.getBrandName()),
-                brandLore), e -> {
-            if (playerCorps.isEmpty()) return;
+                brandLore), event -> {
             clickSound(player);
+            if (playerCorps.isEmpty() || event.getClick() == ClickType.RIGHT) {
+                SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
+                return;
+            }
             if (!form.isCorporate()) {
                 CityCorpHook.CorpSummary first = playerCorps.getFirst();
                 form.setCorpId(first.id());
@@ -377,18 +433,18 @@ public class MenuManager extends Manager implements Listener {
                     form.setBrandName(next.name());
                 }
             }
-            openPublish(player, form);
+            openPublish(player, form, onBack, backLabel);
         });
 
-        // Slot 12: Collection / Season
+        // Slot 12: Collection / Season -> opens Blueprint Details Dialog
         gui.set(12, SwagGui.item(Material.BOOK,
                 "<yellow><bold>Collection: <white>" + Text.escape(form.getCollection()),
                 "<gray>Groups matching pieces together in the",
                 "<gray>Lookbook and 4-piece Collection Synergy.",
                 "",
-                "<yellow>Click to edit Collection in chat"), e -> {
+                "<yellow>Click to edit in dialog"), e -> {
             clickSound(player);
-            CitySwag.getPaintManager().promptPublishCollection(player);
+            SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
         });
 
         // Slot 13: Edition Cap (Unlimited vs Limited Edition)
@@ -405,17 +461,10 @@ public class MenuManager extends Manager implements Listener {
             clickSound(player);
             if (event.getClick() == ClickType.RIGHT) {
                 form.setMaxEditions(0);
-                openPublish(player, form);
+                openPublish(player, form, onBack, backLabel);
             } else {
-                CitySwag.getPaintManager().promptPublishEditions(player);
+                SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
             }
-        });
-
-        // Slot 15: Back / Keep Draft
-        gui.set(15, SwagGui.item(Material.ARROW, "<gray>Back (Keep as Draft)",
-                "<gray>Close without publishing yet."), e -> {
-            clickSound(player);
-            player.closeInventory();
         });
 
         // Slot 16: Confirm & Publish
@@ -458,6 +507,27 @@ public class MenuManager extends Manager implements Listener {
             }
         });
 
+        // Bottom Navigation Bar
+        gui.set(18, SwagGui.item(Material.ARROW, "<yellow>← Back to " + backLabel,
+                "<gray>Return without publishing yet."), e -> {
+            clickSound(player);
+            onBack.run();
+        });
+
+        gui.set(22, SwagGui.item(Material.WRITABLE_BOOK, "<aqua>Edit All Details (Dialog)",
+                "<gray>Edit Name, Brand, Collection, and",
+                "<gray>Edition Cap together in one form.",
+                "",
+                "<yellow>Click to open dialog"), e -> {
+            clickSound(player);
+            SwagDialogs.openPublishDetails(player, form, onBack, backLabel, null);
+        });
+
+        gui.set(26, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
         gui.open(player);
     }
 
@@ -473,11 +543,6 @@ public class MenuManager extends Manager implements Listener {
                     && !d.getCollection().toLowerCase(Locale.ROOT).contains(normFilter)
                     && !d.getName().toLowerCase(Locale.ROOT).contains(normFilter));
         }
-        if (list.isEmpty()) {
-            player.closeInventory();
-            Text.send(player, "no-designs");
-            return;
-        }
 
         if (sortByVotes) {
             list.sort(Comparator.comparingInt(Design::getUpvotes).reversed()
@@ -491,6 +556,21 @@ public class MenuManager extends Manager implements Listener {
         String rawTitle = Configuration.getGuis().getString("lookbook.title", "<dark_gray>Lookbook · Page %page%")
                 .replace("%page%", (safePage + 1) + "/" + (maxPage + 1));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
+
+        if (list.isEmpty()) {
+            gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK,
+                    normFilter != null ? "<yellow>No Matching Designs" : "<gray>No Published Designs Yet",
+                    normFilter != null
+                            ? List.of("<gray>Nothing matched \"<white>" + Text.escape(filter.trim()) + "</white>\".",
+                                      "",
+                                      "<yellow>Click to clear search filter")
+                            : List.of("<gray>Be the first to publish a clothing line",
+                                      "<gray>from the Loom Clothing Atelier!")
+            ), normFilter != null ? e -> {
+                clickSound(player);
+                openLookbook(player, null, sortByVotes, 0);
+            } : null);
+        }
 
         boolean canAdminCopy = player.hasPermission("cityswag.command.copy");
         int start = safePage * perPage;
@@ -563,6 +643,11 @@ public class MenuManager extends Manager implements Listener {
             gui.set(s, SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " "), null);
         }
 
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
         gui.set(46, SwagGui.item(Material.HOPPER,
                 "<gold>Sort: <white>" + (sortByVotes ? "Top Upvoted ★" : "Newest First"),
                 "<yellow>Click to switch sort order"), e -> {
@@ -578,14 +663,14 @@ public class MenuManager extends Manager implements Listener {
         }
 
         gui.set(49, SwagGui.item(Material.COMPASS,
-                "<aqua>Filter: <white>" + (filter == null ? "All Brands & Designers" : Text.escape(filter)),
+                "<aqua>Filter: <white>" + (normFilter == null ? "All Brands & Designers" : Text.escape(filter.trim())),
                 "<yellow>Left-Click <gray>to search Brand, Designer, or Collection",
                 "<yellow>Right-Click <gray>to clear filter"), event -> {
             clickSound(player);
-            if (event.getClick() == ClickType.RIGHT && filter != null) {
+            if (event.getClick() == ClickType.RIGHT && normFilter != null) {
                 openLookbook(player, null, sortByVotes, 0);
             } else {
-                CitySwag.getPaintManager().promptLookbookFilter(player, sortByVotes);
+                SwagDialogs.openLookbookSearch(player, normFilter == null ? null : filter.trim(), sortByVotes, safePage);
             }
         });
 
@@ -606,6 +691,11 @@ public class MenuManager extends Manager implements Listener {
             });
         }
 
+        gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
         gui.open(player);
     }
 
@@ -617,13 +707,9 @@ public class MenuManager extends Manager implements Listener {
                 .filter(d -> normFilter == null
                         || d.getDesignerName().toLowerCase(Locale.ROOT).contains(normFilter)
                         || d.getBrandName().toLowerCase(Locale.ROOT).contains(normFilter)
+                        || d.getName().toLowerCase(Locale.ROOT).contains(normFilter)
                         || d.getId().toLowerCase(Locale.ROOT).contains(normFilter))
                 .toList();
-        if (filtered.isEmpty()) {
-            player.closeInventory();
-            Text.send(player, "no-designs");
-            return;
-        }
 
         int perPage = 45;
         int maxPage = Math.max(0, (filtered.size() - 1) / perPage);
@@ -632,6 +718,20 @@ public class MenuManager extends Manager implements Listener {
         String rawTitle = Configuration.getGuis().getString("staff.title", "<dark_gray>Staff — Manage Designs (Page %page%)")
                 .replace("%page%", (safePage + 1) + "/" + (maxPage + 1));
         SwagGui gui = new SwagGui(6, Text.mini(rawTitle));
+
+        if (filtered.isEmpty()) {
+            gui.set(22, SwagGui.item(Material.KNOWLEDGE_BOOK,
+                    normFilter != null ? "<yellow>No Matching Designs" : "<gray>No Active Designs",
+                    normFilter != null
+                            ? List.of("<gray>Nothing matched \"<white>" + Text.escape(filter.trim()) + "</white>\".",
+                                      "",
+                                      "<yellow>Click to clear search filter")
+                            : List.of("<gray>There are currently no active published designs.")
+            ), normFilter != null ? e -> {
+                clickSound(player);
+                openStaff(player, null, 0);
+            } : null);
+        }
 
         List<String> loreTemplate = Configuration.getGuis().getStringList("staff.icon-lore");
         int start = safePage * perPage;
@@ -666,18 +766,42 @@ public class MenuManager extends Manager implements Listener {
         for (int s = 45; s < 54; s++) {
             gui.set(s, SwagGui.item(Material.GRAY_STAINED_GLASS_PANE, " "), null);
         }
+
+        gui.set(45, SwagGui.item(Material.ARROW, "<yellow>← Back to Clothing Atelier"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
         if (safePage > 0) {
             gui.set(48, SwagGui.item(Material.ARROW, "<yellow>Previous Page"), e -> {
                 clickSound(player);
                 openStaff(player, filter, safePage - 1);
             });
         }
+
+        gui.set(49, SwagGui.item(Material.COMPASS,
+                "<gold>Filter: <white>" + (normFilter == null ? "All Designs" : Text.escape(filter.trim())),
+                "<yellow>Left-Click <gray>to filter by Designer, Brand, Name, or ID",
+                "<yellow>Right-Click <gray>to clear filter"), event -> {
+            clickSound(player);
+            if (event.getClick() == ClickType.RIGHT && normFilter != null) {
+                openStaff(player, null, 0);
+            } else {
+                SwagDialogs.openStaffSearch(player, normFilter == null ? null : filter.trim(), safePage);
+            }
+        });
+
         if (safePage < maxPage) {
             gui.set(50, SwagGui.item(Material.ARROW, "<yellow>Next Page"), e -> {
                 clickSound(player);
                 openStaff(player, filter, safePage + 1);
             });
         }
+
+        gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
 
         gui.open(player);
     }

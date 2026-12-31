@@ -6,6 +6,7 @@ import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.designs.Preset;
 import com.cityswag.designs.PublishForm;
+import com.cityswag.menus.SwagDialogs;
 import com.cityswag.painting.Board;
 import com.cityswag.painting.Brush;
 import com.cityswag.painting.PaintSession;
@@ -13,9 +14,7 @@ import com.cityswag.painting.Painting;
 import com.cityswag.painting.SkinCache;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
-import io.papermc.paper.event.player.AsyncChatEvent;
 import lombok.Getter;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -34,7 +33,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -52,28 +50,16 @@ import java.util.logging.Level;
 
 /**
  * Manages Loom Atelier interactions, multi-slot clothing drafts, 3-map studio sessions,
- * Publish Blueprint setup forms, recycled MapView ID pooling, and RoseChat-safe chat prompts.
+ * Publish Blueprint setup forms, and recycled MapView ID pooling.
  */
 public class PaintManager extends Manager implements Listener {
 
-    private enum PromptType {
-        HEX_COLOR,
-        RENAME_DRAFT,
-        SET_COLLECTION,
-        PUBLISH_NAME,
-        PUBLISH_COLLECTION,
-        PUBLISH_EDITIONS,
-        LOOKBOOK_FILTER
-    }
-
-    private record ChatPrompt(PromptType type, String draftId, boolean sortByVotes) {}
     public record StudioPlacement(Location leftBlock, BlockFace facing) {}
     public record OutfitLayer(Garment slot, String sourceKey, String label, String subtitle, int dominantRgb, int[] pixels) {}
 
     private final Map<UUID, PaintSession> sessions = new HashMap<>();
     private final Map<UUID, PublishForm> publishForms = new ConcurrentHashMap<>();
     private final Map<UUID, Location> activeLooms = new ConcurrentHashMap<>();
-    private final Map<UUID, ChatPrompt> prompts = new ConcurrentHashMap<>();
     private final Deque<Integer> freeMaps = new ArrayDeque<>();
     private final List<Integer> allMaps = new ArrayList<>();
     private final File mapsFile;
@@ -195,7 +181,6 @@ public class PaintManager extends Manager implements Listener {
         if (current != null) {
             closeSession(current, true);
         }
-        prompts.remove(player.getUniqueId());
 
         List<MapView> maps = List.of(
                 takeMap(player.getWorld()),
@@ -357,14 +342,34 @@ public class PaintManager extends Manager implements Listener {
         return map;
     }
 
+    /** Retrieves or initializes the cached PublishForm for a Draft so multi-step edits stay preserved. */
+    public PublishForm preparePublishForm(Player player, Draft draft, String optionalInitialName) {
+        PublishForm form = publishForms.get(player.getUniqueId());
+        if (form == null || !form.getDraft().getId().equals(draft.getId())) {
+            form = new PublishForm(draft, optionalInitialName);
+            publishForms.put(player.getUniqueId(), form);
+        } else {
+            // Ensure latest painted pixels/collection from draft are referenced
+            if (optionalInitialName != null && !optionalInitialName.isBlank()) {
+                form.setName(optionalInitialName.trim());
+            }
+        }
+        return form;
+    }
+
     /** Opens the Phase 2 Publish Blueprint menu for the active studio painting (or newest saved draft). */
     public void beginPublishFlow(Player player, String optionalInitialName) {
         PaintSession session = sessions.get(player.getUniqueId());
         Draft draft;
+        Runnable onBack;
+        String backLabel;
+
         if (session != null) {
             session.getBrush().release();
             draft = session.getDraft();
             CitySwag.getDatabaseManager().saveDraft(draft);
+            onBack = player::closeInventory;
+            backLabel = "Studio";
         } else {
             List<Draft> drafts = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId());
             if (drafts.isEmpty()) {
@@ -372,16 +377,12 @@ public class PaintManager extends Manager implements Listener {
                 return;
             }
             draft = drafts.getFirst();
+            onBack = () -> CitySwag.getMenuManager().openDrafts(player);
+            backLabel = "My Drafts";
         }
 
-        PublishForm form = publishForms.get(player.getUniqueId());
-        if (form == null || !form.getDraft().getId().equals(draft.getId())) {
-            form = new PublishForm(draft, optionalInitialName);
-            publishForms.put(player.getUniqueId(), form);
-        } else if (optionalInitialName != null && !optionalInitialName.isBlank()) {
-            form.setName(optionalInitialName.trim());
-        }
-        CitySwag.getMenuManager().openPublish(player, form);
+        PublishForm form = preparePublishForm(player, draft, optionalInitialName);
+        CitySwag.getMenuManager().openPublish(player, form, onBack, backLabel);
     }
 
     /** Called by MenuManager when Confirm & Publish succeeds: closes any open studio session without re-saving deleted draft. */
@@ -391,52 +392,6 @@ public class PaintManager extends Manager implements Listener {
         if (session != null) {
             closeSession(session, false);
         }
-    }
-
-    // ---- Prompt Helpers ----
-
-    public void promptRenameDraft(Player player, Draft draft) {
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.RENAME_DRAFT, draft.getId(), false));
-        Text.send(player, "prompt-rename");
-    }
-
-    public void promptDraftCollection(Player player, Draft draft) {
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.SET_COLLECTION, draft.getId(), false));
-        Text.send(player, "prompt-collection");
-    }
-
-    public void promptPublishName(Player player) {
-        PaintSession s = sessions.get(player.getUniqueId());
-        if (s != null) s.setAwaitingChatPrompt(true);
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_NAME, null, false));
-        int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
-        Text.send(player, "prompt-publish", "%max%", String.valueOf(max));
-    }
-
-    public void promptPublishCollection(Player player) {
-        PaintSession s = sessions.get(player.getUniqueId());
-        if (s != null) s.setAwaitingChatPrompt(true);
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_COLLECTION, null, false));
-        Text.send(player, "prompt-collection");
-    }
-
-    public void promptPublishEditions(Player player) {
-        PaintSession s = sessions.get(player.getUniqueId());
-        if (s != null) s.setAwaitingChatPrompt(true);
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.PUBLISH_EDITIONS, null, false));
-        int maxCap = Configuration.getConfig().getInt("settings.publishing.max-limited-editions", 500);
-        Text.send(player, "prompt-editions", "%max%", String.valueOf(maxCap));
-    }
-
-    public void promptLookbookFilter(Player player, boolean sortByVotes) {
-        player.closeInventory();
-        prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.LOOKBOOK_FILTER, null, sortByVotes));
-        Text.send(player, "prompt-filter");
     }
 
     private void tick() {
@@ -465,10 +420,8 @@ public class PaintManager extends Manager implements Listener {
                 CitySwag.getMenuManager().openOutfitLayers(player, session);
             }
             case PROMPT_HEX -> {
-                session.setAwaitingChatPrompt(true);
-                prompts.put(player.getUniqueId(), new ChatPrompt(PromptType.HEX_COLOR, session.getDraft().getId(), false));
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.3f);
-                Text.send(player, "prompt-hex");
+                SwagDialogs.openHexColor(player, session, null, null);
             }
             case PUBLISH -> {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
@@ -544,134 +497,6 @@ public class PaintManager extends Manager implements Listener {
         }
     }
 
-    // ---- RoseChat-Safe Chat Prompt Interception ----
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    @SuppressWarnings("deprecation")
-    public void onLegacyChatPrompt(AsyncPlayerChatEvent event) {
-        Player player = event.getPlayer();
-        ChatPrompt prompt = prompts.remove(player.getUniqueId());
-        if (prompt == null) return;
-
-        event.setCancelled(true);
-        event.getRecipients().clear();
-        consumeChatPrompt(player, prompt, event.getMessage().trim());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onModernChatPrompt(AsyncChatEvent event) {
-        Player player = event.getPlayer();
-        ChatPrompt prompt = prompts.remove(player.getUniqueId());
-        if (prompt == null) return;
-
-        event.setCancelled(true);
-        event.viewers().clear();
-        String msg = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
-        consumeChatPrompt(player, prompt, msg);
-    }
-
-    private void consumeChatPrompt(Player player, ChatPrompt prompt, String msg) {
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            PaintSession session = sessions.get(player.getUniqueId());
-
-            if (msg.equalsIgnoreCase("cancel")) {
-                if (session != null) session.setAwaitingChatPrompt(false);
-                Text.send(player, "prompt-cancelled");
-                PublishForm form = publishForms.get(player.getUniqueId());
-                if (form != null && (prompt.type() == PromptType.PUBLISH_NAME
-                        || prompt.type() == PromptType.PUBLISH_COLLECTION
-                        || prompt.type() == PromptType.PUBLISH_EDITIONS)) {
-                    CitySwag.getMenuManager().openPublish(player, form);
-                }
-                return;
-            }
-
-            switch (prompt.type()) {
-                case HEX_COLOR -> {
-                    Integer argb = Text.parseHexArgb(msg);
-                    if (argb == null) {
-                        prompts.put(player.getUniqueId(), prompt);
-                        Text.send(player, "invalid-hex");
-                        return;
-                    }
-                    if (session != null) {
-                        session.setAwaitingChatPrompt(false);
-                        session.getBrush().selectCustomColor(argb);
-                        session.draw();
-                    }
-                    Text.send(player, "hex-picked", "%hex%", Text.toHex(argb));
-                }
-                case PUBLISH_NAME -> {
-                    int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
-                    if (msg.isEmpty() || msg.length() > max) {
-                        prompts.put(player.getUniqueId(), prompt);
-                        Text.send(player, "name-too-long", "%max%", String.valueOf(max));
-                        return;
-                    }
-                    if (session != null) session.setAwaitingChatPrompt(false);
-                    PublishForm form = publishForms.get(player.getUniqueId());
-                    if (form != null) {
-                        form.setName(msg);
-                        CitySwag.getMenuManager().openPublish(player, form);
-                    }
-                }
-                case PUBLISH_COLLECTION -> {
-                    if (session != null) session.setAwaitingChatPrompt(false);
-                    PublishForm form = publishForms.get(player.getUniqueId());
-                    if (form != null && !msg.isEmpty()) {
-                        form.setCollection(msg.length() > 24 ? msg.substring(0, 24) : msg);
-                        CitySwag.getMenuManager().openPublish(player, form);
-                    }
-                }
-                case PUBLISH_EDITIONS -> {
-                    int maxCap = Configuration.getConfig().getInt("settings.publishing.max-limited-editions", 500);
-                    int parsed;
-                    try {
-                        parsed = Integer.parseInt(msg);
-                    } catch (NumberFormatException ex) {
-                        parsed = -1;
-                    }
-                    if (parsed < 0 || parsed > maxCap) {
-                        prompts.put(player.getUniqueId(), prompt);
-                        Text.send(player, "invalid-editions", "%max%", String.valueOf(maxCap));
-                        return;
-                    }
-                    if (session != null) session.setAwaitingChatPrompt(false);
-                    PublishForm form = publishForms.get(player.getUniqueId());
-                    if (form != null) {
-                        form.setMaxEditions(parsed);
-                        CitySwag.getMenuManager().openPublish(player, form);
-                    }
-                }
-                case RENAME_DRAFT -> {
-                    if (session != null) session.setAwaitingChatPrompt(false);
-                    Draft d = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), prompt.draftId());
-                    if (d != null && !msg.isEmpty()) {
-                        int max = Configuration.getConfig().getInt("settings.max-name-length", 32);
-                        d.setName(msg.length() > max ? msg.substring(0, max) : msg);
-                        CitySwag.getDatabaseManager().saveDraft(d);
-                        Text.send(player, "draft-renamed", "%name%", d.getName());
-                        CitySwag.getMenuManager().openDrafts(player);
-                    }
-                }
-                case SET_COLLECTION -> {
-                    if (session != null) session.setAwaitingChatPrompt(false);
-                    Draft d = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), prompt.draftId());
-                    if (d != null && !msg.isEmpty()) {
-                        d.setCollection(msg.length() > 24 ? msg.substring(0, 24) : msg);
-                        CitySwag.getDatabaseManager().saveDraft(d);
-                        Text.send(player, "collection-updated", "%collection%", d.getCollection());
-                        CitySwag.getMenuManager().openDrafts(player);
-                    }
-                }
-                case LOOKBOOK_FILTER -> {
-                    String filter = msg.equalsIgnoreCase("all") ? null : msg;
-                    CitySwag.getMenuManager().openLookbook(player, filter, prompt.sortByVotes(), 0);
-                }
-            }
-        });
-    }
-
     @EventHandler
     public void onDamage(EntityDamageEvent event) {
         protect(event.getEntity(), event);
@@ -691,7 +516,6 @@ public class PaintManager extends Manager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
-        prompts.remove(uuid);
         publishForms.remove(uuid);
         activeLooms.remove(uuid);
         PaintSession session = sessions.get(uuid);
@@ -701,7 +525,6 @@ public class PaintManager extends Manager implements Listener {
     @Override
     public void close() {
         List.copyOf(sessions.values()).forEach(s -> closeSession(s, true));
-        prompts.clear();
         publishForms.clear();
         activeLooms.clear();
     }
