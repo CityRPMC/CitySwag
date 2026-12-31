@@ -23,7 +23,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
             "atelier", "drafts", "layers", "presets", "template", "paint",
-            "make", "lookbook", "designs", "staff", "reload"
+            "make", "tailor", "infuse", "pockets", "steam",
+            "lookbook", "designs", "staff", "reload"
     );
 
     @Override
@@ -45,7 +46,7 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Text.send(sender, "reloaded");
             }
             case "atelier", "menu" -> {
-                Player player = requirePlayer(sender, "cityswag.design");
+                Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
                 CitySwag.getMenuManager().openAtelier(player);
             }
@@ -99,8 +100,28 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 }
                 CitySwag.getPaintManager().beginPublishFlow(player, initialName);
             }
+            case "tailor" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null || !requireLoomIfNotAdmin(player)) return true;
+                CitySwag.getMenuManager().openTailorCatalog(player, 0);
+            }
+            case "infuse", "retrofit" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null || !requireLoomIfNotAdmin(player)) return true;
+                CitySwag.getMenuManager().openRetrofitPicker(player);
+            }
+            case "pockets", "pocket" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null) return true;
+                CitySwag.getTailorManager().openWornPockets(player);
+            }
+            case "steam", "repair" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null || !requireLoomIfNotAdmin(player)) return true;
+                CitySwag.getMenuManager().openSteamRepair(player);
+            }
             case "designs", "lookbook" -> {
-                Player player = requirePlayer(sender, "cityswag.design");
+                Player player = requireUseOrDesign(sender);
                 if (player == null) return true;
                 String filter = args.length >= 2
                         ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim()
@@ -121,13 +142,34 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private static boolean requireLoomIfNotAdmin(Player player) {
+        if (player.hasPermission("cityswag.command.template")) return true;
+        if (CitySwag.getPaintManager().getNearbyRememberedLoom(player) == null) {
+            Text.send(player, "loom-required");
+            return false;
+        }
+        return true;
+    }
+
+    private static Player requireUseOrDesign(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            Text.send(sender, "player-only");
+            return null;
+        }
+        if (!player.hasPermission("cityswag.use") && !player.hasPermission("cityswag.design")) {
+            Text.send(sender, "no-permission");
+            return null;
+        }
+        return player;
+    }
+
     private static Player requirePlayer(CommandSender sender, String permission) {
         if (!(sender instanceof Player player)) {
             Text.send(sender, "player-only");
             return null;
         }
         if (permission != null && !player.hasPermission(permission)) {
-            Text.send(player, "no-permission");
+            Text.send(sender, "no-permission");
             return null;
         }
         return player;
@@ -163,6 +205,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
+            case "atelier", "tailor", "infuse", "pockets", "steam", "lookbook", "designs" ->
+                    sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
             default -> sender.hasPermission("cityswag.design");
         };
     }

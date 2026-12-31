@@ -16,12 +16,18 @@ public final class Configuration {
     private static FileConfiguration config;
     @Getter
     private static FileConfiguration guis;
+    @Getter
+    private static FileConfiguration tailoring;
+    @Getter
+    private static FileConfiguration infusions;
 
     private Configuration() {}
 
     public static void load(JavaPlugin plugin) {
         config = loadFile(plugin, "config.yml");
         guis = loadFile(plugin, "guis.yml");
+        tailoring = loadFile(plugin, "tailoring.yml");
+        infusions = loadFile(plugin, "infusions.yml");
     }
 
     private static FileConfiguration loadFile(JavaPlugin plugin, String name) {

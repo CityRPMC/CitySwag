@@ -1,0 +1,102 @@
+# CitySwag Phase 3 — Functional Textile Infusions & 4-Piece Collection Synergy
+# All reagents support vanilla Bukkit Materials ("FEATHER:4") or custom Nexo items ("nexo:kevlar_sheet:2").
+
+max-infusions-per-garment: 2
+
+# Wearing 4 CitySwag pieces above 0% Condition from the exact same Brand + Collection
+# multiplies active stat infusions by bonus-multiplier (1.10 = +10%).
+collection-synergy:
+  enabled: true
+  required-pieces: 4
+  bonus-multiplier: 1.10
+
+infusions:
+  cargo_pockets:
+    name: "Cargo Pockets"
+    icon: "BUNDLE"
+    type: "POCKETS"
+    allowed-slots: ["SHIRT", "PANTS"]
+    ingredients:
+      - "LEATHER:4"
+      - "STRING:2"
+      - "TRIPWIRE_HOOK:1"
+    slots-by-tier:
+      STANDARD: 3
+      REFINED: 6
+      PRIME: 9
+    description: "Concealed interior pockets (+%slots% storage slots via /swag pockets)"
+
+  kevlar_padding:
+    name: "Kevlar Padding"
+    icon: "IRON_NUGGET"
+    type: "ARMOR"
+    allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
+    ingredients:
+      - "IRON_INGOT:2"
+      - "LEATHER:2"
+      - "STRING:2"
+    value-by-tier:
+      STANDARD: 0.5
+      REFINED: 1.0
+      PRIME: 1.5
+    description: "Reinforced ballistic lining (+%value% Armor)"
+
+  fleet_soles:
+    name: "Fleet Soles"
+    icon: "FEATHER"
+    type: "SPEED"
+    allowed-slots: ["PANTS", "BOOTS"]
+    ingredients:
+      - "FEATHER:4"
+      - "SUGAR:2"
+      - "RABBIT_HIDE:2"
+    value-by-tier:
+      STANDARD: 0.02
+      REFINED: 0.035
+      PRIME: 0.05
+    description: "Lightweight street soles (+%pct%% Movement Speed)"
+
+  shock_cushion:
+    name: "Shock Cushion"
+    icon: "SLIME_BALL"
+    type: "FALL_REDUCTION"
+    allowed-slots: ["PANTS", "BOOTS"]
+    ingredients:
+      - "SLIME_BALL:2"
+      - "WHITE_WOOL:2"
+      - "FEATHER:2"
+    value-by-tier:
+      STANDARD: 0.10
+      REFINED: 0.175
+      PRIME: 0.25
+    description: "Impact-absorbing cushion (-%pct%% Fall Damage)"
+
+  thermal_weave:
+    name: "Thermal Weave"
+    icon: "MAGMA_CREAM"
+    type: "THERMAL_REDUCTION"
+    allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
+    ingredients:
+      - "MAGMA_CREAM:1"
+      - "BLAZE_POWDER:1"
+      - "WHITE_WOOL:2"
+    value-by-tier:
+      STANDARD: 0.15
+      REFINED: 0.225
+      PRIME: 0.30
+    description: "Insulated fire & cold weave (-%pct%% Fire & Freeze Damage)"
+
+  hydro_weave:
+    name: "Hydro Weave"
+    icon: "PRISMARINE_CRYSTALS"
+    type: "HYDRO"
+    allowed-slots: ["HAT", "SHIRT", "PANTS", "BOOTS"]
+    ingredients:
+      - "PRISMARINE_CRYSTALS:2"
+      - "KELP:4"
+      - "HONEYCOMB:1"
+    value-by-tier:
+      STANDARD: 0.15
+      REFINED: 0.25
+      PRIME: 0.35
+    description: "Water-repellent lining (+%pct%% Swim Agility & Breath)"

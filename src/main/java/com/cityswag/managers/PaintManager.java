@@ -485,7 +485,7 @@ public class PaintManager extends Manager implements Listener {
                 && event.getClickedBlock() != null
                 && event.getClickedBlock().getType() == Material.LOOM) {
             event.setCancelled(true);
-            if (!player.hasPermission("cityswag.design")) {
+            if (!player.hasPermission("cityswag.design") && !player.hasPermission("cityswag.use")) {
                 Text.send(player, "no-permission");
                 return;
             }

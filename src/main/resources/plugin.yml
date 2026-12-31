@@ -7,12 +7,15 @@ description: Design, tailor, and manufacture custom clothing on CityRP.
 softdepend: [Nexo, Vault, CityCorp]
 commands:
   swag:
-    description: CitySwag clothing studio and catalog commands.
+    description: CitySwag clothing studio, tailoring, pockets, and catalog commands.
     aliases: [cityswag]
     usage: /swag
 permissions:
+  cityswag.use:
+    description: Access Cargo Pockets (/swag pockets), Steam Repair garments at a Loom, and browse the Public Lookbook.
+    default: op
   cityswag.design:
-    description: Open the Loom Atelier, manage drafts, paint clothing, publish designs, and browse the Lookbook.
+    description: Open the Loom Atelier, manage drafts, paint clothing, publish blueprints, and tailor authorized designs.
     default: op
   cityswag.bypass.limits:
     description: Bypass minimum UV coverage, publish cooldowns, design count caps, and registration fees.

@@ -5,6 +5,7 @@ import com.cityswag.managers.DatabaseManager;
 import com.cityswag.managers.DesignManager;
 import com.cityswag.managers.MenuManager;
 import com.cityswag.managers.PaintManager;
+import com.cityswag.managers.TailorManager;
 import com.cityswag.utils.Configuration;
 import com.cityswag.web.TempPackServer;
 import lombok.Getter;
@@ -21,6 +22,7 @@ public class CitySwag extends JavaPlugin {
     private DatabaseManager databaseManager;
     private TempPackServer tempPackServer;
     private DesignManager designManager;
+    private TailorManager tailorManager;
     private MenuManager menuManager;
     private PaintManager paintManager;
 
@@ -35,6 +37,8 @@ public class CitySwag extends JavaPlugin {
             this.tempPackServer.setup();
             this.designManager = new DesignManager(this);
             this.designManager.setup();
+            this.tailorManager = new TailorManager(this);
+            this.tailorManager.setup();
             this.menuManager = new MenuManager(this);
             this.menuManager.setup();
             this.paintManager = new PaintManager(this);
@@ -58,6 +62,9 @@ public class CitySwag extends JavaPlugin {
         if (this.menuManager != null) {
             this.menuManager.close();
         }
+        if (this.tailorManager != null) {
+            this.tailorManager.reloadConfigs();
+        }
         if (this.tempPackServer != null) {
             this.tempPackServer.close();
             this.tempPackServer.setup();
@@ -67,8 +74,9 @@ public class CitySwag extends JavaPlugin {
     @Override
     public void onDisable() {
         if (this.menuManager != null) this.menuManager.close();
-        // Saves open paintings before database closes
+        // Saves open paintings and pockets before database closes
         if (this.paintManager != null) this.paintManager.close();
+        if (this.tailorManager != null) this.tailorManager.close();
         if (this.designManager != null) this.designManager.close();
         if (this.tempPackServer != null) this.tempPackServer.close();
         if (this.databaseManager != null) this.databaseManager.close();
@@ -85,6 +93,10 @@ public class CitySwag extends JavaPlugin {
 
     public static DesignManager getDesignManager() {
         return instance.designManager;
+    }
+
+    public static TailorManager getTailorManager() {
+        return instance.tailorManager;
     }
 
     public static MenuManager getMenuManager() {

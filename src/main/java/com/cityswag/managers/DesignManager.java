@@ -10,6 +10,8 @@ import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.DiscordWebhook;
 import com.cityswag.hooks.VaultHook;
 import com.cityswag.painting.Painting;
+import com.cityswag.tailoring.GarmentItem;
+import com.cityswag.tailoring.QualityTier;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import com.cityswag.web.TempPackServer;
@@ -251,49 +253,15 @@ public class DesignManager extends Manager implements Listener {
     }
 
     public ItemStack createItem(Design design, Player recipient, int editionNumber) {
-        ItemStack item = new ItemStack(design.getType().leatherMaterial);
-        LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
-        meta.setColor(Color.fromRGB(design.getDominantRgb() & 0xFFFFFF));
-        meta.addItemFlags(ItemFlag.HIDE_DYE);
-
-        String dateStr = formatDate(design.getCreatedAt());
-        String editionStr = design.isLimitedEdition()
-                ? ("#" + editionNumber + " of " + design.getMaxEditions())
-                : ("#" + editionNumber + " (Unlimited)");
-
-        meta.lore(Text.miniList(Configuration.getConfig().getStringList("lang.item-lore"),
-                "%name%", design.getName(),
-                "%brand%", design.getBrandName(),
-                "%collection%", design.getCollection(),
-                "%edition%", editionStr,
-                "%designer%", design.getDesignerName(),
-                "%uuid%", design.getDesignerUuid().toString(),
-                "%type%", design.getType().title(),
-                "%date%", dateStr,
-                "%id%", design.getId(),
-                "%copier%", recipient.getName()));
-
-        PersistentDataContainer data = meta.getPersistentDataContainer();
-        setStr(data, "design_id", design.getId());
-        setStr(data, "design_name", design.getName());
-        setStr(data, "brand_name", design.getBrandName());
-        setStr(data, "collection", design.getCollection());
-        setStr(data, "designer_uuid", design.getDesignerUuid().toString());
-        setStr(data, "designer_name", design.getDesignerName());
-        setStr(data, "copier_uuid", recipient.getUniqueId().toString());
-        setStr(data, "copier_name", recipient.getName());
-        data.set(new NamespacedKey(plugin, "corp_id"), PersistentDataType.LONG, design.getCorpId());
-        data.set(new NamespacedKey(plugin, "edition"), PersistentDataType.INTEGER, editionNumber);
-        data.set(new NamespacedKey(plugin, "max_editions"), PersistentDataType.INTEGER, design.getMaxEditions());
-        data.set(new NamespacedKey(plugin, "designed_at"), PersistentDataType.LONG, design.getCreatedAt());
-        data.set(new NamespacedKey(plugin, "copied_at"), PersistentDataType.LONG, System.currentTimeMillis());
-        item.setItemMeta(meta);
-
-        item.setData(DataComponentTypes.ITEM_NAME, Component.text(design.getName()));
-        item.setData(DataComponentTypes.EQUIPPABLE, Equippable.equippable(design.getType().equipmentSlot)
-                .assetId(Key.key(ResourcePack.NAMESPACE, design.getId()))
-                .build());
-        return item;
+        return GarmentItem.createGarment(
+                design,
+                recipient.getName(),
+                recipient.getUniqueId(),
+                editionNumber,
+                QualityTier.STANDARD,
+                java.util.List.of(),
+                CitySwag.getTailorManager() != null ? CitySwag.getTailorManager().getInfusions() : java.util.Map.of()
+        );
     }
 
     private void setStr(PersistentDataContainer data, String key, String value) {

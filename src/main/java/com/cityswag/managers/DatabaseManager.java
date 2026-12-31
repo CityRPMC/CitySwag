@@ -4,10 +4,12 @@ import com.cityswag.CitySwag;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
+import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.painting.Painting;
 import com.cityswag.utils.Configuration;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.inventory.ItemStack;
 
 import java.sql.*;
 import java.util.*;
@@ -17,13 +19,17 @@ import java.util.logging.Level;
 
 /**
  * Thread-safe SQLite / MySQL persistence with in-memory caches for live designs,
- * Lookbook upvotes, and multi-slot player drafts.
+ * Lookbook upvotes, multi-slot player drafts, garment-UUID Cargo Pockets, and
+ * restart-safe CityCorp role permission grants.
  */
 public class DatabaseManager extends Manager {
 
     private final Map<String, Design> designs = new ConcurrentHashMap<>();
     private final Map<String, Set<UUID>> votesByDesign = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, Draft>> draftsByPlayer = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> pocketBytesByGarment = new ConcurrentHashMap<>();
+    private final Map<String, Integer> pocketCountByGarment = new ConcurrentHashMap<>();
+    private final Set<CityCorpHook.CorpPermGrant> savedCorpGrants = ConcurrentHashMap.newKeySet();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Connection connection;
 
@@ -42,7 +48,7 @@ public class DatabaseManager extends Manager {
                     + "minted_count INT DEFAULT 0, synced_to_nexo INT DEFAULT 0, upvotes INT DEFAULT 0, "
                     + "dominant_rgb INT DEFAULT 10511680, created_at BIGINT, removed_at BIGINT, removed_by VARCHAR(32))");
 
-            // Seamless schema migrations for Phase 1 -> Phase 2 databases
+            // Seamless schema migrations for Phase 1 -> Phase 2/3 databases
             addColumnIfMissing(st, "cityswag_designs", "dominant_rgb INT DEFAULT 10511680");
             addColumnIfMissing(st, "cityswag_designs", "brand_name VARCHAR(64) DEFAULT 'Independent'");
             addColumnIfMissing(st, "cityswag_designs", "corp_id BIGINT DEFAULT 0");
@@ -59,6 +65,13 @@ public class DatabaseManager extends Manager {
             st.execute("CREATE TABLE IF NOT EXISTS cityswag_drafts_v2("
                     + "id VARCHAR(36) PRIMARY KEY, player_uuid VARCHAR(36), name VARCHAR(64), "
                     + "collection VARCHAR(64), type VARCHAR(16), pixels BLOB, edited_at BIGINT)");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_pockets("
+                    + "garment_uuid VARCHAR(36) PRIMARY KEY, contents BLOB, item_count INT DEFAULT 0, updated_at BIGINT)");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_corp_perms("
+                    + "corp_id BIGINT, position_id BIGINT, perm_id VARCHAR(32), "
+                    + "PRIMARY KEY (corp_id, position_id, perm_id))");
 
             try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_votes")) {
                 while (rs.next()) {
@@ -110,6 +123,28 @@ public class DatabaseManager extends Manager {
                             rs.getLong("edited_at")
                     );
                     draftsByPlayer.computeIfAbsent(owner, k -> new ConcurrentHashMap<>()).put(draft.getId(), draft);
+                }
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_pockets")) {
+                while (rs.next()) {
+                    String gUuid = rs.getString("garment_uuid");
+                    byte[] bytes = rs.getBytes("contents");
+                    int cnt = rs.getInt("item_count");
+                    if (gUuid != null && bytes != null) {
+                        pocketBytesByGarment.put(gUuid, bytes);
+                        pocketCountByGarment.put(gUuid, cnt);
+                    }
+                }
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_corp_perms")) {
+                while (rs.next()) {
+                    savedCorpGrants.add(new CityCorpHook.CorpPermGrant(
+                            rs.getLong("corp_id"),
+                            rs.getLong("position_id"),
+                            rs.getString("perm_id")
+                    ));
                 }
             }
         }
@@ -210,10 +245,6 @@ public class DatabaseManager extends Manager {
         }, saved -> {});
     }
 
-    /**
-     * Marks any unsynced live designs created at or before {@code packBuiltAtMs} (the lastModified
-     * timestamp of Nexo's compiled pack.zip) as synced, returning true if at least one design flipped.
-     */
     public boolean markDesignsSyncedUpTo(long packBuiltAtMs) {
         if (packBuiltAtMs <= 0) return false;
         boolean changed = false;
@@ -237,7 +268,6 @@ public class DatabaseManager extends Manager {
         return set != null && set.contains(voterUuid);
     }
 
-    /** Toggles a player's upvote on a design and returns true if now upvoted, false if un-upvoted. */
     public boolean toggleUpvote(Design design, UUID voterUuid) {
         Set<UUID> set = votesByDesign.computeIfAbsent(design.getId(), k -> ConcurrentHashMap.newKeySet());
         boolean added = set.add(voterUuid);
@@ -317,6 +347,103 @@ public class DatabaseManager extends Manager {
             st.setString(1, draftId);
             st.setString(2, playerUuid.toString());
         }, saved -> {});
+    }
+
+    // ---- Garment-UUID Cargo Pockets ----
+
+    public int getPocketItemCount(String garmentUuid) {
+        if (garmentUuid == null) return 0;
+        return pocketCountByGarment.getOrDefault(garmentUuid, 0);
+    }
+
+    public ItemStack[] loadPocketItems(String garmentUuid, int capacity) {
+        ItemStack[] result = new ItemStack[Math.max(0, capacity)];
+        if (garmentUuid == null || capacity <= 0) return result;
+        byte[] raw = pocketBytesByGarment.get(garmentUuid);
+        if (raw == null || raw.length == 0) return result;
+        try {
+            ItemStack[] decoded = ItemStack.deserializeItemsFromBytes(raw);
+            for (int i = 0; i < Math.min(result.length, decoded.length); i++) {
+                ItemStack it = decoded[i];
+                if (it != null && !it.getType().isAir()) {
+                    result[i] = it.clone();
+                }
+            }
+        } catch (Throwable ex) {
+            plugin.getLogger().log(Level.WARNING, "Could not deserialize pocket items for " + garmentUuid, ex);
+        }
+        return result;
+    }
+
+    public int savePocketItems(String garmentUuid, ItemStack[] items) {
+        if (garmentUuid == null || items == null) return 0;
+        int occupiedSlots = 0;
+        ItemStack[] clean = new ItemStack[items.length];
+        for (int i = 0; i < items.length; i++) {
+            ItemStack it = items[i];
+            if (it != null && !it.getType().isAir()) {
+                clean[i] = it.clone();
+                occupiedSlots++;
+            }
+        }
+        if (occupiedSlots == 0) {
+            pocketBytesByGarment.remove(garmentUuid);
+            pocketCountByGarment.remove(garmentUuid);
+            this.execute("DELETE FROM cityswag_pockets WHERE garment_uuid = ?", st -> {
+                st.setString(1, garmentUuid);
+            }, saved -> {});
+            return 0;
+        }
+        byte[] serialized = ItemStack.serializeItemsAsBytes(clean);
+        int finalOccupied = occupiedSlots;
+        long now = System.currentTimeMillis();
+        pocketBytesByGarment.put(garmentUuid, serialized);
+        pocketCountByGarment.put(garmentUuid, finalOccupied);
+        this.execute("REPLACE INTO cityswag_pockets(garment_uuid, contents, item_count, updated_at) VALUES (?, ?, ?, ?)", st -> {
+            st.setString(1, garmentUuid);
+            st.setBytes(2, serialized);
+            st.setInt(3, finalOccupied);
+            st.setLong(4, now);
+        }, saved -> {});
+        return finalOccupied;
+    }
+
+    // ---- Restart-Safe CityCorp Role Permission Grants ----
+
+    public Set<CityCorpHook.CorpPermGrant> getSavedCorpGrants() {
+        return Set.copyOf(savedCorpGrants);
+    }
+
+    /** Diffs live CityCorp role permissions against saved grants and persists any added/removed toggles. */
+    public void syncCorpRoleGrants(Set<CityCorpHook.CorpPermGrant> liveGrants) {
+        if (liveGrants == null || liveGrants.equals(savedCorpGrants)) return;
+
+        List<CityCorpHook.CorpPermGrant> toAdd = new ArrayList<>();
+        for (CityCorpHook.CorpPermGrant g : liveGrants) {
+            if (!savedCorpGrants.contains(g)) toAdd.add(g);
+        }
+        List<CityCorpHook.CorpPermGrant> toRemove = new ArrayList<>();
+        for (CityCorpHook.CorpPermGrant g : savedCorpGrants) {
+            if (!liveGrants.contains(g)) toRemove.add(g);
+        }
+
+        savedCorpGrants.addAll(toAdd);
+        toRemove.forEach(savedCorpGrants::remove);
+
+        for (CityCorpHook.CorpPermGrant add : toAdd) {
+            this.execute("REPLACE INTO cityswag_corp_perms(corp_id, position_id, perm_id) VALUES (?, ?, ?)", st -> {
+                st.setLong(1, add.corpId());
+                st.setLong(2, add.positionId());
+                st.setString(3, add.permId());
+            }, s -> {});
+        }
+        for (CityCorpHook.CorpPermGrant rem : toRemove) {
+            this.execute("DELETE FROM cityswag_corp_perms WHERE corp_id = ? AND position_id = ? AND perm_id = ?", st -> {
+                st.setLong(1, rem.corpId());
+                st.setLong(2, rem.positionId());
+                st.setString(3, rem.permId());
+            }, s -> {});
+        }
     }
 
     private interface Binder {

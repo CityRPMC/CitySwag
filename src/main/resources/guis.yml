@@ -7,7 +7,17 @@ drafts:
 layers:
   title: "<dark_gray>Preview Outfit Layers"
 publish:
-  title: "<dark_gray>Publish Clothing Design"
+  title: "<dark_gray>Publish Clothing Blueprint"
+tailor-list:
+  title: "<dark_gray>Tailoring Catalog · Page %page%"
+tailor-bench:
+  title: "<dark_gray>Tailor — %name%"
+retrofit:
+  title: "<dark_gray>Stitch Infusions (Retrofit)"
+pockets:
+  title: "<dark_gray>Worn Cargo Pockets"
+steam:
+  title: "<dark_gray>Steam & Press Repair"
 lookbook:
   title: "<dark_gray>Lookbook · Page %page%"
 staff:
