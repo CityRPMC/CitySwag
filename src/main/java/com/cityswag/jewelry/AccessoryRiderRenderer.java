@@ -723,7 +723,10 @@ public final class AccessoryRiderRenderer extends Manager implements Listener {
             Class<?> packetClass = Class.forName("net.minecraft.network.protocol.Packet");
             Class<?> synchedDataClass = Class.forName("net.minecraft.network.syncher.SynchedEntityData");
 
-            this.nmsItemDisplayType = entityTypeClass.getField("ITEM_DISPLAY").get(null);
+            this.nmsItemDisplayType = resolveNmsItemDisplayType(entityTypeClass);
+            if (this.nmsItemDisplayType == null) {
+                throw new IllegalStateException("Could not resolve NMS EntityType for ITEM_DISPLAY");
+            }
             this.itemDisplayCtor = itemDisplayClass.getConstructor(entityTypeClass, Class.forName("net.minecraft.world.level.Level"));
 
             this.nmsEntityGetId = nmsEntityClass.getMethod("getId");
@@ -804,6 +807,30 @@ public final class AccessoryRiderRenderer extends Manager implements Listener {
             this.nmsReady = false;
             plugin.getLogger().log(Level.WARNING,
                     "Packet 3D accessory riders unavailable on this server build; stats & GUIs remain active.", ex);
+        }
+    }
+
+    private static Object resolveNmsItemDisplayType(Class<?> entityTypeClass) {
+        try {
+            Method m = entityTypeClass.getMethod("getFromBukkitType", org.bukkit.entity.EntityType.class);
+            Object resolved = m.invoke(null, org.bukkit.entity.EntityType.ITEM_DISPLAY);
+            if (resolved != null) return resolved;
+        } catch (Throwable ignored) {}
+        try {
+            Class<?> craftEntityType = Class.forName("org.bukkit.craftbukkit.entity.CraftEntityType");
+            Method m = craftEntityType.getMethod("bukkitToMinecraft", org.bukkit.entity.EntityType.class);
+            Object resolved = m.invoke(null, org.bukkit.entity.EntityType.ITEM_DISPLAY);
+            if (resolved != null) return resolved;
+        } catch (Throwable ignored) {}
+        try {
+            Method m = entityTypeClass.getMethod("byString", String.class);
+            Object opt = m.invoke(null, "minecraft:item_display");
+            if (opt instanceof Optional<?> o && o.isPresent()) return o.get();
+        } catch (Throwable ignored) {}
+        try {
+            return entityTypeClass.getField("ITEM_DISPLAY").get(null);
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
