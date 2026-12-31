@@ -27,9 +27,20 @@ public class SwagGui implements InventoryHolder {
 
     private final Inventory inventory;
     private final Map<Integer, Consumer<InventoryClickEvent>> actions = new HashMap<>();
+    private Consumer<InventoryClickEvent> bottomClickHandler;
 
     public SwagGui(int rows, Component title) {
         this.inventory = Bukkit.createInventory(this, rows * 9, title);
+    }
+
+    public void setBottomClickHandler(Consumer<InventoryClickEvent> bottomClickHandler) {
+        this.bottomClickHandler = bottomClickHandler;
+    }
+
+    public void handleBottomClick(InventoryClickEvent event) {
+        if (bottomClickHandler != null) {
+            bottomClickHandler.accept(event);
+        }
     }
 
     @Override

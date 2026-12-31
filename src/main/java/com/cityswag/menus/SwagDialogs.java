@@ -1,12 +1,16 @@
 package com.cityswag.menus;
 
 import com.cityswag.CitySwag;
+import com.cityswag.closet.ClosetOutfit;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.PublishForm;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.NexoHook;
+import com.cityswag.mannequin.Mannequin;
+import com.cityswag.painting.ColorwayShifter;
 import com.cityswag.painting.PaintSession;
+import com.cityswag.painting.Painting;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
 import io.papermc.paper.dialog.Dialog;
@@ -24,12 +28,14 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Paper 26.2+ dialogs for hex colors, draft editing, publishing, search filters,
@@ -205,6 +211,145 @@ public final class SwagDialogs {
                         .inputs(inputs)
                         .build())
                 .type(DialogType.confirmation(save, back)));
+
+        present(player, dialog);
+    }
+
+    // ---- 2b. Clone Draft Colorway (1-Click Ramp Shift) ----
+
+    public static void openCloneColorway(Player player, Draft source, String errorNotice) {
+        int maxSlots = CitySwag.getPaintManager().getMaxDraftSlots(player);
+        int usedSlots = CitySwag.getDatabaseManager().getDrafts(player.getUniqueId()).size();
+        if (usedSlots >= maxSlots) {
+            Text.send(player, "draft-limit", "%max%", String.valueOf(maxSlots));
+            CitySwag.getMenuManager().openDrafts(player);
+            return;
+        }
+
+        int maxName = Configuration.getConfig().getInt("settings.max-name-length", 32);
+        List<SingleOptionDialogInput.OptionEntry> swatchEntries = new ArrayList<>();
+        boolean first = true;
+        for (ColorwayShifter.SwatchPreset sp : ColorwayShifter.PRESET_COLORWAYS) {
+            String hex = String.format("#%06X", sp.rgb() & 0xFFFFFF);
+            swatchEntries.add(SingleOptionDialogInput.OptionEntry.create(
+                    sp.id(),
+                    Text.mini("<color:" + hex.toLowerCase() + ">■</color> <white>" + Text.escape(sp.label())),
+                    first
+            ));
+            first = false;
+        }
+
+        List<SingleOptionDialogInput.OptionEntry> modeEntries = List.of(
+                SingleOptionDialogInput.OptionEntry.create("primary",
+                        Text.mini("<green>Main Color Only <gray>(keeps logos & trim)"), true),
+                SingleOptionDialogInput.OptionEntry.create("all",
+                        Text.mini("<aqua>All Painted Colors"), false)
+        );
+
+        List<DialogBody> bodies = new ArrayList<>();
+        if (errorNotice != null) {
+            bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 250));
+        }
+        bodies.add(DialogBody.plainMessage(Text.mini(
+                "<gray>Create a new colorway copy of <white>" + Text.escape(source.getName())
+                        + "</white> in collection <aqua>" + Text.escape(source.getCollection())
+                        + "</aqua> while keeping all shading intact."), 250));
+
+        List<DialogInput> inputs = List.of(
+                DialogInput.text("new_name", Text.mini("<white>New Draft Name"))
+                        .width(220)
+                        .maxLength(maxName)
+                        .initial(clamp(source.getName() + " (Alt)", maxName))
+                        .build(),
+                DialogInput.singleOption("preset_swatch", Text.mini("<gold>Preset Colorway"), swatchEntries)
+                        .width(220)
+                        .build(),
+                DialogInput.text("custom_hex", Text.mini("<gray>Optional Custom #HEX (overrides preset)"))
+                        .width(220)
+                        .maxLength(7)
+                        .initial("")
+                        .build(),
+                DialogInput.singleOption("shift_mode", Text.mini("<aqua>Recolor Mode"), modeEntries)
+                        .width(220)
+                        .build()
+        );
+
+        ActionButton create = actionBtn("<green>Create Colorway", "", 130, (view, aud) -> {
+            if (!player.isOnline()) return;
+            Draft live = CitySwag.getDatabaseManager().getDraft(player.getUniqueId(), source.getId());
+            if (live == null) {
+                CitySwag.getMenuManager().openDrafts(player);
+                return;
+            }
+            if (CitySwag.getDatabaseManager().getDrafts(player.getUniqueId()).size()
+                    >= CitySwag.getPaintManager().getMaxDraftSlots(player)) {
+                Text.send(player, "draft-limit", "%max%",
+                        String.valueOf(CitySwag.getPaintManager().getMaxDraftSlots(player)));
+                CitySwag.getMenuManager().openDrafts(player);
+                return;
+            }
+
+            String rawName = view.getText("new_name");
+            String cleanName = rawName == null ? "" : rawName.trim();
+            if (cleanName.isEmpty() || cleanName.length() > maxName) {
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                openCloneColorway(player, live, "Name must be 1-" + maxName + " characters.");
+                return;
+            }
+
+            int targetRgb = ColorwayShifter.PRESET_COLORWAYS.getFirst().rgb();
+            String chosenPreset = view.getText("preset_swatch");
+            if (chosenPreset != null) {
+                for (ColorwayShifter.SwatchPreset sp : ColorwayShifter.PRESET_COLORWAYS) {
+                    if (sp.id().equalsIgnoreCase(chosenPreset)) {
+                        targetRgb = sp.rgb();
+                        break;
+                    }
+                }
+            }
+
+            String rawHex = view.getText("custom_hex");
+            if (rawHex != null && !rawHex.trim().isEmpty()) {
+                Integer parsed = Text.parseHexArgb(rawHex.trim());
+                if (parsed == null) {
+                    player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f, 0.8f);
+                    openCloneColorway(player, live, "Custom #HEX must be 6 hex digits (example: #1D3557).");
+                    return;
+                }
+                targetRgb = parsed & 0xFFFFFF;
+            }
+
+            boolean primaryOnly = !"all".equalsIgnoreCase(view.getText("shift_mode"));
+            Painting shifted = ColorwayShifter.createColorway(live.getPainting(), targetRgb, primaryOnly);
+            Draft cloned = new Draft(
+                    UUID.randomUUID().toString(),
+                    player.getUniqueId(),
+                    cleanName,
+                    live.getCollection(),
+                    live.getGarment(),
+                    shifted,
+                    System.currentTimeMillis()
+            );
+            CitySwag.getDatabaseManager().saveDraft(cloned);
+            player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.85f, 1.2f);
+            Text.send(player, "colorway-created", "%name%", cleanName);
+            CitySwag.getMenuManager().openDrafts(player);
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 110, (view, aud) -> {
+            if (!player.isOnline()) return;
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
+            CitySwag.getMenuManager().openDrafts(player);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<gold>Clone Colorway"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(create, back)));
 
         present(player, dialog);
     }
@@ -601,6 +746,196 @@ public final class SwagDialogs {
         present(player, dialog);
     }
 
+    // ---- 7b. Wardrobe Closet Rename & Storefront Mannequin Dialogs ----
+
+    public static void openRenameClosetOutfit(Player player, int slotIdx, String currentName, String errorNotice) {
+        List<DialogBody> bodies = new ArrayList<>();
+        if (errorNotice != null) {
+            bodies.add(DialogBody.plainMessage(Text.mini("<red>" + Text.escape(errorNotice)), 230));
+        }
+        bodies.add(DialogBody.plainMessage(Text.mini(
+                "<gray>Set a label for Closet Slot #" + (slotIdx + 1) + "."), 230));
+
+        List<DialogInput> inputs = List.of(
+                DialogInput.text("outfit_name", Text.mini("<white>Outfit Name"))
+                        .width(210)
+                        .maxLength(28)
+                        .initial(clamp(currentName, 28))
+                        .build()
+        );
+
+        ActionButton save = actionBtn("<green>Save", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            String raw = view.getText("outfit_name");
+            String clean = raw == null ? "" : raw.trim();
+            if (clean.isEmpty() || clean.length() > 28) {
+                openRenameClosetOutfit(player, slotIdx, currentName, "Name must be 1-28 characters.");
+                return;
+            }
+            ClosetOutfit outfit = CitySwag.getDatabaseManager().getClosetOutfit(player.getUniqueId(), slotIdx);
+            if (outfit == null) {
+                outfit = new ClosetOutfit(player.getUniqueId(), slotIdx, clean, null, System.currentTimeMillis());
+            } else {
+                outfit.setName(clean);
+                outfit.setUpdatedAt(System.currentTimeMillis());
+            }
+            CitySwag.getDatabaseManager().saveClosetOutfit(outfit);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.25f);
+            CitySwag.getMenuManager().openCloset(player);
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMenuManager().openCloset(player);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<aqua>Rename Outfit"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(save, back)));
+
+        present(player, dialog);
+    }
+
+    public static void openMannequinSetup(Player player, ArmorStand stand) {
+        List<SingleOptionDialogInput.OptionEntry> ownerOpts = new ArrayList<>();
+        ownerOpts.add(SingleOptionDialogInput.OptionEntry.create(
+                "0", Text.mini("<white>Personal <gray>(" + Text.escape(player.getName()) + ")"), true));
+
+        if (CityCorpHook.isAvailable()) {
+            for (CityCorpHook.CorpSummary c : CityCorpHook.getPlayerCorporations(player.getUniqueId())) {
+                if (CityCorpHook.hasRolePermission(c.id(), player.getUniqueId(),
+                        CityCorpHook.PERM_MANAGE_FACTORIES)) {
+                    ownerOpts.add(SingleOptionDialogInput.OptionEntry.create(
+                            String.valueOf(c.id()),
+                            Text.mini("<gold>" + Text.escape(c.name()) + " <gray>(/corp)"),
+                            false
+                    ));
+                }
+            }
+        }
+
+        int maxChunk = Configuration.getMannequins().getInt("mannequins.max-per-chunk", 4);
+        List<DialogBody> bodies = List.of(
+                DialogBody.plainMessage(Text.mini(
+                        "<gray>Register this Armor Stand as a non-ticking Storefront Mannequin (max "
+                                + maxChunk + " per chunk).\n\n"
+                                + "<gray>Customers can right-click it to preview your outfit in 3D and jump to your brand in the Lookbook."), 250)
+        );
+
+        List<DialogInput> inputs = List.of(
+                DialogInput.text("title", Text.mini("<white>Display Title"))
+                        .width(220)
+                        .maxLength(36)
+                        .initial(clamp(player.getName() + " Showcase", 36))
+                        .build(),
+                DialogInput.singleOption("owner", Text.mini("<gold>Owner"), ownerOpts)
+                        .width(220)
+                        .build()
+        );
+
+        ActionButton create = actionBtn("<green>Register Mannequin", "", 135, (view, aud) -> {
+            if (!player.isOnline()) return;
+            long corpId = 0L;
+            try {
+                String raw = view.getText("owner");
+                if (raw != null) corpId = Long.parseLong(raw.trim());
+            } catch (NumberFormatException ignored) {}
+            String title = view.getText("title");
+            Mannequin created = CitySwag.getMannequinManager().registerMannequin(player, stand, corpId, title);
+            if (created != null) {
+                CitySwag.getMenuManager().openMannequinEditor(player, created);
+            }
+        });
+
+        ActionButton cancel = actionBtn("<yellow>Cancel", "", 105, (view, aud) -> {
+            if (player.isOnline()) {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
+            }
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<gold>Set Up Mannequin"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(create, cancel)));
+
+        present(player, dialog);
+    }
+
+    public static void openRenameMannequin(Player player, Mannequin m) {
+        List<DialogInput> inputs = List.of(
+                DialogInput.text("title", Text.mini("<white>Display Title"))
+                        .width(220)
+                        .maxLength(36)
+                        .initial(clamp(m.getTitle(), 36))
+                        .build()
+        );
+
+        ActionButton save = actionBtn("<green>Save", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            String raw = view.getText("title");
+            String clean = (raw == null || raw.isBlank()) ? (m.getBrandName() + " Display") : clamp(raw.trim(), 36);
+            m.setTitle(clean);
+            CitySwag.getDatabaseManager().saveMannequin(m);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.25f);
+            CitySwag.getMenuManager().openMannequinEditor(player, m);
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 115, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMenuManager().openMannequinEditor(player, m);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<aqua>Rename Mannequin"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .inputs(inputs)
+                        .build())
+                .type(DialogType.confirmation(save, back)));
+
+        present(player, dialog);
+    }
+
+    public static void openConfirmRemoveMannequin(Player player, Mannequin m) {
+        List<DialogBody> bodies = List.of(
+                DialogBody.plainMessage(Text.mini(
+                        "<gray>Display: <white>" + Text.escape(m.getTitle())
+                                + "\n<gray>Brand: <gold>" + Text.escape(m.getBrandName())
+                                + "\n\n<red>Unregister this mannequin? All clothes on it will be returned to you and the Armor Stand stays in place."), 250)
+        );
+
+        ActionButton remove = actionBtn("<red>Remove", "", 120, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMannequinManager().unregisterMannequin(player, m);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 0.85f);
+            Text.send(player, "mannequin-removed");
+        });
+
+        ActionButton back = actionBtn("<yellow>Back", "", 120, (view, aud) -> {
+            if (!player.isOnline()) return;
+            CitySwag.getMenuManager().openMannequinEditor(player, m);
+        });
+
+        Dialog dialog = Dialog.create(factory -> factory.empty()
+                .base(DialogBase.builder(Text.mini("<red>Remove Mannequin?"))
+                        .canCloseWithEscape(true)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        .body(bodies)
+                        .build())
+                .type(DialogType.confirmation(remove, back)));
+
+        present(player, dialog);
+    }
+
     // ---- 8. Paper 26.2 Native Dialog Guide (/swag guide) ----
 
     public static void openGuide(Player player) {
@@ -612,8 +947,8 @@ public final class SwagDialogs {
                                 + "<gray>Choose a starter shape (Beanie, Cap, T-Shirt, Hoodie, Jeans, Sneakers) or a blank canvas.</gray>\n\n"
                                 + "<white>3. Paint on the 3-Map Canvas</white>\n"
                                 + "<gray>Hold right-click on the center map to paint. Use the right map to pick colors, enter a <white>#HEX</white> code, mirror both sides (<white>SYM</white>), or undo strokes.</gray>\n\n"
-                                + "<white>4. Preview Your Outfit</white>\n"
-                                + "<gray>Click <white>LAYERS</white> on the left map to preview other items with your draft, or <white>TEST FIT</white> to see it on a real armor stand.</gray>"),
+                                + "<white>4. Preview & Colorways</white>\n"
+                                + "<gray>Click <white>LAYERS</white> on the left map to preview other items with your draft, or <white>TEST FIT</white> to see it on an armor stand. In <white>Saved Drafts</white>, press <white>Q</white> on any draft to clone a new colorway in one click.</gray>"),
 
                 guidePage(player, "<aqua>2. Publishing", "<aqua>Publishing & Brands",
                         "<white>1. Coverage Requirement</white>\n"
@@ -660,7 +995,15 @@ public final class SwagDialogs {
                                 + "<white>2. Running Batches</white>\n"
                                 + "<gray>Right-click the Factory Loom to pick Quality, Upgrades, Barrel direction, and press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel (hoppers work on both barrels).</gray>\n\n"
                                 + "<white>3. Maintenance & Retail Shops</white>\n"
-                                + "<gray>Every 32 crafted items, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited clothes stack cleanly in <gold>/corp</gold> ChestShops.</gray>")
+                                + "<gray>Every 32 crafted items, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited clothes stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
+
+                guidePage(player, "<aqua>7. Closet & Shops", "<aqua>Closet, Inspect & Mannequins",
+                        "<white>1. Wardrobe Closet (/swag closet)</white>\n"
+                                + "<gray>Save up to 5 empty-pocketed outfits in your Closet. View them anywhere, and stand near a Loom (outside combat) to store or swap outfits in one click.</gray>\n\n"
+                                + "<white>2. Inspect Player Outfits (/swag inspect)</white>\n"
+                                + "<gray>Look at any player and run <white>/swag inspect</white> (or <white>/swag inspect <name></white>) to view their clothes, set bonus, and click straight to that brand in the Lookbook.</gray>\n\n"
+                                + "<white>3. Storefront Mannequins (/swag mannequin)</white>\n"
+                                + "<gray>Artists can look at an empty Armor Stand and run <white>/swag mannequin</white> to create a shop display (max 4 per chunk). Dress it via <white>Sneak + Right-Click</white>; customers right-click it to preview the outfit on themselves.</gray>")
         );
 
         ActionButton closeBtn = actionBtn("<gray>Close", "", 130, (v, a) -> {

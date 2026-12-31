@@ -2,9 +2,11 @@ package com.cityswag;
 
 import com.cityswag.api.EffectBridge;
 import com.cityswag.commands.SwagCommand;
+import com.cityswag.managers.ClosetManager;
 import com.cityswag.managers.DatabaseManager;
 import com.cityswag.managers.DesignManager;
 import com.cityswag.managers.FactoryManager;
+import com.cityswag.managers.MannequinManager;
 import com.cityswag.managers.MenuManager;
 import com.cityswag.managers.PaintManager;
 import com.cityswag.managers.TailorManager;
@@ -27,6 +29,8 @@ public class CitySwag extends JavaPlugin {
     private TailorManager tailorManager;
     private EffectBridge effectBridge;
     private FactoryManager factoryManager;
+    private ClosetManager closetManager;
+    private MannequinManager mannequinManager;
     private MenuManager menuManager;
     private PaintManager paintManager;
 
@@ -46,6 +50,10 @@ public class CitySwag extends JavaPlugin {
             this.effectBridge = new EffectBridge(this.tailorManager);
             this.factoryManager = new FactoryManager(this);
             this.factoryManager.setup();
+            this.closetManager = new ClosetManager(this);
+            this.closetManager.setup();
+            this.mannequinManager = new MannequinManager(this);
+            this.mannequinManager.setup();
             this.menuManager = new MenuManager(this);
             this.menuManager.setup();
             this.paintManager = new PaintManager(this);
@@ -82,6 +90,8 @@ public class CitySwag extends JavaPlugin {
     public void onDisable() {
         if (this.menuManager != null) this.menuManager.close();
         if (this.paintManager != null) this.paintManager.close();
+        if (this.mannequinManager != null) this.mannequinManager.close();
+        if (this.closetManager != null) this.closetManager.close();
         if (this.factoryManager != null) this.factoryManager.close();
         if (this.tailorManager != null) this.tailorManager.close();
         if (this.designManager != null) this.designManager.close();
@@ -109,6 +119,14 @@ public class CitySwag extends JavaPlugin {
 
     public static FactoryManager getFactoryManager() {
         return instance.factoryManager;
+    }
+
+    public static ClosetManager getClosetManager() {
+        return instance.closetManager;
+    }
+
+    public static MannequinManager getMannequinManager() {
+        return instance.mannequinManager;
     }
 
     public static MenuManager getMenuManager() {

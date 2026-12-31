@@ -1,0 +1,11 @@
+# Non-ticking Storefront Mannequins and Wardrobe Closet limits.
+
+closet:
+  max-outfits: 5
+  combat-cooldown-seconds: 15
+
+mannequins:
+  max-per-chunk: 4
+  max-per-player: 4
+  max-per-corp: 8
+  try-on-seconds: 12

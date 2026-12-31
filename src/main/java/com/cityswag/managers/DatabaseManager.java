@@ -1,11 +1,13 @@
 package com.cityswag.managers;
 
 import com.cityswag.CitySwag;
+import com.cityswag.closet.ClosetOutfit;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
 import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
+import com.cityswag.mannequin.Mannequin;
 import com.cityswag.painting.Painting;
 import com.cityswag.tailoring.QualityTier;
 import com.cityswag.utils.Configuration;
@@ -33,6 +35,8 @@ public class DatabaseManager extends Manager {
     private final Map<String, byte[]> pocketBytesByGarment = new ConcurrentHashMap<>();
     private final Map<String, Integer> pocketCountByGarment = new ConcurrentHashMap<>();
     private final Map<String, FactoryLine> factoriesById = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<Integer, ClosetOutfit>> closetByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Mannequin> mannequinsByEntity = new ConcurrentHashMap<>();
     private final Set<CityCorpHook.CorpPermGrant> savedCorpGrants = ConcurrentHashMap.newKeySet();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Connection connection;
@@ -83,6 +87,16 @@ public class DatabaseManager extends Manager {
                     + "corp_id BIGINT DEFAULT 0, brand_name VARCHAR(64), tier VARCHAR(16), "
                     + "fabric_idx INT DEFAULT 0, infusions VARCHAR(128), running INT DEFAULT 0, "
                     + "maint_items INT DEFAULT 0, total_crafted INT DEFAULT 0, created_at BIGINT)");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_closet("
+                    + "player_uuid VARCHAR(36), slot_idx INT, name VARCHAR(48), "
+                    + "contents BLOB, updated_at BIGINT, PRIMARY KEY (player_uuid, slot_idx))");
+
+            st.execute("CREATE TABLE IF NOT EXISTS cityswag_mannequins("
+                    + "entity_uuid VARCHAR(36) PRIMARY KEY, world VARCHAR(64), chunk_x INT, chunk_z INT, "
+                    + "x DOUBLE, y DOUBLE, z DOUBLE, owner_uuid VARCHAR(36), owner_name VARCHAR(32), "
+                    + "corp_id BIGINT DEFAULT 0, brand_name VARCHAR(64), title VARCHAR(64), "
+                    + "pose VARCHAR(24) DEFAULT 'CLASSIC', created_at BIGINT)");
 
             try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_votes")) {
                 while (rs.next()) {
@@ -187,6 +201,48 @@ public class DatabaseManager extends Manager {
                             rs.getLong("created_at")
                     );
                     factoriesById.put(line.getId(), line);
+                }
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_closet")) {
+                while (rs.next()) {
+                    UUID owner = UUID.fromString(rs.getString("player_uuid"));
+                    int slotIdx = rs.getInt("slot_idx");
+                    String name = rs.getString("name");
+                    byte[] raw = rs.getBytes("contents");
+                    ItemStack[] decoded = null;
+                    if (raw != null && raw.length > 0) {
+                        try {
+                            decoded = ItemStack.deserializeItemsFromBytes(raw);
+                        } catch (Throwable ex) {
+                            plugin.getLogger().log(Level.WARNING, "Could not deserialize closet slot " + slotIdx + " for " + owner, ex);
+                        }
+                    }
+                    ClosetOutfit outfit = new ClosetOutfit(owner, slotIdx, name, decoded, rs.getLong("updated_at"));
+                    closetByPlayer.computeIfAbsent(owner, k -> new ConcurrentHashMap<>()).put(slotIdx, outfit);
+                }
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT * FROM cityswag_mannequins")) {
+                while (rs.next()) {
+                    UUID entityUuid = UUID.fromString(rs.getString("entity_uuid"));
+                    Mannequin m = new Mannequin(
+                            entityUuid,
+                            rs.getString("world"),
+                            rs.getInt("chunk_x"),
+                            rs.getInt("chunk_z"),
+                            rs.getDouble("x"),
+                            rs.getDouble("y"),
+                            rs.getDouble("z"),
+                            UUID.fromString(rs.getString("owner_uuid")),
+                            rs.getString("owner_name"),
+                            rs.getLong("corp_id"),
+                            rs.getString("brand_name"),
+                            rs.getString("title"),
+                            Mannequin.PosePreset.fromId(rs.getString("pose")),
+                            rs.getLong("created_at")
+                    );
+                    mannequinsByEntity.put(entityUuid, m);
                 }
             }
         }
@@ -497,6 +553,74 @@ public class DatabaseManager extends Manager {
         factoriesById.remove(factoryId);
         this.execute("DELETE FROM cityswag_factories WHERE id = ?", st -> {
             st.setString(1, factoryId);
+        }, s -> {});
+    }
+
+    // ---- Wardrobe Closet (5 Outfit Slots per Player) ----
+
+    public ClosetOutfit getClosetOutfit(UUID playerUuid, int slotIdx) {
+        if (playerUuid == null) return null;
+        Map<Integer, ClosetOutfit> map = closetByPlayer.get(playerUuid);
+        return map == null ? null : map.get(slotIdx);
+    }
+
+    public void saveClosetOutfit(ClosetOutfit outfit) {
+        if (outfit == null) return;
+        closetByPlayer.computeIfAbsent(outfit.getOwnerUuid(), k -> new ConcurrentHashMap<>())
+                .put(outfit.getSlotIndex(), outfit);
+        byte[] raw = outfit.isEmpty() ? new byte[0] : ItemStack.serializeItemsAsBytes(outfit.cloneContents());
+        String name = outfit.getName();
+        long updatedAt = outfit.getUpdatedAt();
+        this.execute("REPLACE INTO cityswag_closet(player_uuid, slot_idx, name, contents, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?)", st -> {
+            st.setString(1, outfit.getOwnerUuid().toString());
+            st.setInt(2, outfit.getSlotIndex());
+            st.setString(3, name);
+            st.setBytes(4, raw);
+            st.setLong(5, updatedAt);
+        }, s -> {});
+    }
+
+    // ---- Storefront Mannequins ----
+
+    public Collection<Mannequin> getMannequins() {
+        return List.copyOf(mannequinsByEntity.values());
+    }
+
+    public Mannequin getMannequin(UUID entityUuid) {
+        return entityUuid == null ? null : mannequinsByEntity.get(entityUuid);
+    }
+
+    public void saveMannequin(Mannequin m) {
+        if (m == null) return;
+        mannequinsByEntity.put(m.getEntityUuid(), m);
+        String title = m.getTitle();
+        String pose = m.getPose().name();
+        this.execute("REPLACE INTO cityswag_mannequins("
+                + "entity_uuid, world, chunk_x, chunk_z, x, y, z, owner_uuid, owner_name, "
+                + "corp_id, brand_name, title, pose, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", st -> {
+            st.setString(1, m.getEntityUuid().toString());
+            st.setString(2, m.getWorldName());
+            st.setInt(3, m.getChunkX());
+            st.setInt(4, m.getChunkZ());
+            st.setDouble(5, m.getX());
+            st.setDouble(6, m.getY());
+            st.setDouble(7, m.getZ());
+            st.setString(8, m.getOwnerUuid().toString());
+            st.setString(9, m.getOwnerName());
+            st.setLong(10, m.getCorpId());
+            st.setString(11, m.getBrandName());
+            st.setString(12, title);
+            st.setString(13, pose);
+            st.setLong(14, m.getCreatedAt());
+        }, s -> {});
+    }
+
+    public void deleteMannequin(UUID entityUuid) {
+        if (entityUuid == null) return;
+        mannequinsByEntity.remove(entityUuid);
+        this.execute("DELETE FROM cityswag_mannequins WHERE entity_uuid = ?", st -> {
+            st.setString(1, entityUuid.toString());
         }, s -> {});
     }
 

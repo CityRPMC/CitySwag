@@ -1,6 +1,7 @@
 package com.cityswag.managers;
 
 import com.cityswag.CitySwag;
+import com.cityswag.closet.ClosetOutfit;
 import com.cityswag.designs.Design;
 import com.cityswag.designs.Draft;
 import com.cityswag.designs.Garment;
@@ -10,6 +11,7 @@ import com.cityswag.factory.FactoryLine;
 import com.cityswag.hooks.CityCorpHook;
 import com.cityswag.hooks.NexoHook;
 import com.cityswag.hooks.VaultHook;
+import com.cityswag.mannequin.Mannequin;
 import com.cityswag.menus.SwagDialogs;
 import com.cityswag.menus.SwagGui;
 import com.cityswag.painting.PaintSession;
@@ -23,12 +25,14 @@ import com.cityswag.web.TempPackServer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -83,6 +87,8 @@ public class MenuManager extends Manager implements Listener {
         event.setCancelled(true);
         if (event.getClickedInventory() == event.getView().getTopInventory()) {
             gui.handleClick(event);
+        } else if (event.getClickedInventory() == event.getView().getBottomInventory()) {
+            gui.handleBottomClick(event);
         }
     }
 
@@ -188,6 +194,42 @@ public class MenuManager extends Manager implements Listener {
             clickSound(player);
             openSteamRepair(player);
         });
+
+        gui.set(canDesign ? 30 : 22, SwagGui.item(Material.CHEST,
+                "<aqua>Wardrobe Closet",
+                "<gray>Store and swap up to 5",
+                "<gray>saved outfits at a Loom.",
+                "<dark_gray>/swag closet",
+                "",
+                "<yellow>Click to open"), e -> {
+            clickSound(player);
+            openCloset(player);
+        });
+
+        if (canDesign) {
+            ArmorStand targetStand = CitySwag.getMannequinManager().findTargetArmorStand(player);
+            List<Mannequin> myMannequins = CitySwag.getMannequinManager().listAccessible(player);
+            if (targetStand != null && !CitySwag.getMannequinManager().isMannequin(targetStand)) {
+                gui.set(32, SwagGui.item(Material.ARMOR_STAND, "<gold>Set Up Mannequin",
+                        "<gray>Register the Armor Stand you're",
+                        "<gray>looking at as a shop showcase.",
+                        "",
+                        "<yellow>Click to set up"), e -> {
+                    clickSound(player);
+                    SwagDialogs.openMannequinSetup(player, targetStand);
+                });
+            } else if (!myMannequins.isEmpty()) {
+                gui.set(32, SwagGui.item(Material.ARMOR_STAND,
+                        "<gold>Mannequins <gray>(" + myMannequins.size() + ")",
+                        "<gray>View your shop mannequins.",
+                        "<dark_gray>/swag mannequin",
+                        "",
+                        "<yellow>Click to view"), e -> {
+                    clickSound(player);
+                    openMannequinList(player);
+                });
+            }
+        }
 
         if (player.hasPermission("cityswag.command.staff")) {
             gui.set(27, SwagGui.item(Material.RECOVERY_COMPASS, "<red>Staff Tools",
@@ -319,6 +361,7 @@ public class MenuManager extends Manager implements Listener {
                     "",
                     "<yellow>Left-Click <gray>to paint",
                     "<aqua>Right-Click <gray>to edit name & collection",
+                    "<gold>Press Q (Drop) <gray>to clone a colorway",
                     "<green>Shift + Left-Click <gray>to publish",
                     "<red>Shift + Right-Click <gray>to delete"
             );
@@ -333,7 +376,10 @@ public class MenuManager extends Manager implements Listener {
                 if (click == ClickType.SHIFT_RIGHT) {
                     clickSound(player);
                     SwagDialogs.openConfirmDeleteDraft(player, draft);
-                } else if (click == ClickType.SHIFT_LEFT || click == ClickType.MIDDLE || click == ClickType.DROP) {
+                } else if (click == ClickType.DROP || click == ClickType.CONTROL_DROP || click == ClickType.MIDDLE) {
+                    clickSound(player);
+                    SwagDialogs.openCloneColorway(player, draft, null);
+                } else if (click == ClickType.SHIFT_LEFT) {
                     clickSound(player);
                     PublishForm form = CitySwag.getPaintManager().preparePublishForm(player, draft, null);
                     openPublish(player, form, () -> openDrafts(player), "Drafts");
@@ -1622,6 +1668,392 @@ public class MenuManager extends Manager implements Listener {
         });
 
         gui.set(53, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.open(player);
+    }
+
+    // ---- 12. Inspect Player Fit (/swag inspect [player]) ----
+
+    public void openInspectFit(Player viewer, Player target) {
+        if (viewer == null || target == null) return;
+        String rawTitle = Configuration.getGuis().getString("inspect.title", "<dark_gray>Outfit: %player%")
+                .replace("%player%", target.getName());
+        SwagGui gui = new SwagGui(4, Text.mini(rawTitle));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        PlayerInventory tInv = target.getInventory();
+        EquipmentSlot[] eqOrder = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        String[] labels = {"Hat", "Shirt", "Pants", "Boots"};
+        int[] cardSlots = {10, 12, 14, 16};
+        int wornSwagCount = 0;
+
+        for (int i = 0; i < eqOrder.length; i++) {
+            ItemStack piece = tInv.getItem(eqOrder[i]);
+            if (GarmentItem.isGarment(piece)) {
+                wornSwagCount++;
+                String brand = GarmentItem.getBrandName(piece);
+                Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(piece));
+                if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
+                    CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(viewer);
+                }
+                ItemStack card = piece.clone();
+                var meta = card.getItemMeta();
+                List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                        ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                lore.add(net.kyori.adventure.text.Component.empty());
+                lore.add(Text.mini("<yellow>Click <gray>to view <gold>" + Text.escape(brand) + "</gold> in Lookbook"));
+                meta.lore(lore);
+                card.setItemMeta(meta);
+
+                gui.set(cardSlots[i], card, e -> {
+                    clickSound(viewer);
+                    openLookbook(viewer, brand, false, 0);
+                });
+            } else {
+                gui.set(cardSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                        "<dark_gray>" + labels[i] + ": None",
+                        "<gray>No custom " + labels[i].toLowerCase(Locale.ROOT) + " equipped."), null);
+            }
+        }
+
+        boolean hasSynergy = CitySwag.getTailorManager().hasCollectionSynergy(target);
+        if (hasSynergy) {
+            ItemStack ref = tInv.getHelmet();
+            String brand = GarmentItem.getBrandName(ref);
+            String coll = GarmentItem.getCollection(ref);
+            gui.set(22, SwagGui.withGlint(SwagGui.item(Material.NETHER_STAR,
+                    "<gold>4-Piece Set Bonus Active",
+                    "<gray>Brand: <gold>" + Text.escape(brand),
+                    "<gray>Collection: <aqua>" + Text.escape(coll),
+                    "<green>+10% active upgrade stats"), true), null);
+        } else {
+            gui.set(22, SwagGui.item(Material.NAME_TAG,
+                    "<white>" + Text.escape(target.getName()) + "'s Outfit",
+                    "<gray>Wearing <white>" + wornSwagCount + "/4</white> custom clothing pieces."), null);
+        }
+
+        gui.set(27, SwagGui.item(Material.BOOK, "<green>Open Lookbook"), e -> {
+            clickSound(viewer);
+            openLookbook(viewer, null, false, 0);
+        });
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(viewer);
+            viewer.closeInventory();
+        });
+
+        gui.open(viewer);
+    }
+
+    // ---- 13. Wardrobe Closet (/swag closet) ----
+
+    public void openCloset(Player player) {
+        String title = Configuration.getGuis().getString("closet.title", "<dark_gray>Wardrobe Closet");
+        SwagGui gui = new SwagGui(4, Text.mini(title));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        ClosetManager cm = CitySwag.getClosetManager();
+        boolean nearLoom = cm.hasNearbyLoomForSwap(player);
+        boolean blockedCombat = cm.isInCombatCooldown(player);
+
+        gui.set(4, SwagGui.item(nearLoom && !blockedCombat ? Material.LOOM : Material.COMPASS,
+                nearLoom && !blockedCombat ? "<green>Ready to Swap Outfits" : "<yellow>Browse Mode (Need Nearby Loom)",
+                nearLoom && !blockedCombat
+                        ? List.of("<gray>Click any slot below to store or", "<gray>swap empty-pocketed outfits.")
+                        : List.of("<gray>You can view and rename outfits anywhere.",
+                                  "<yellow>Stand near a Loom (outside combat) to swap.")), null);
+
+        int maxSlots = cm.getMaxOutfits();
+        int[] uiSlots = {11, 12, 13, 14, 15};
+        for (int idx = 0; idx < maxSlots && idx < uiSlots.length; idx++) {
+            final int slotIdx = idx;
+            ClosetOutfit outfit = CitySwag.getDatabaseManager().getClosetOutfit(player.getUniqueId(), slotIdx);
+            String name = outfit != null ? outfit.getName() : ClosetOutfit.defaultName(slotIdx);
+
+            if (outfit == null || outfit.isEmpty()) {
+                List<String> lore = List.of(
+                        "<gray>Empty outfit slot.",
+                        "<gray>Stores your currently worn",
+                        "<gray>custom clothes (pockets must be empty).",
+                        "",
+                        "<yellow>Left-Click <gray>to store current outfit",
+                        "<aqua>Right-Click <gray>to rename slot"
+                );
+                gui.set(uiSlots[idx], SwagGui.item(Material.ARMOR_STAND, "<white>" + Text.escape(name), lore), e -> {
+                    if (e.getClick() == ClickType.RIGHT) {
+                        clickSound(player);
+                        SwagDialogs.openRenameClosetOutfit(player, slotIdx, name, null);
+                    } else if (cm.storeCurrentOutfit(player, slotIdx)) {
+                        openCloset(player);
+                    }
+                });
+            } else {
+                List<String> lore = new ArrayList<>(outfit.summaryLines());
+                lore.add("");
+                lore.add("<yellow>Left-Click <gray>to swap with worn clothes");
+                lore.add("<green>Shift + Left-Click <gray>to withdraw to inventory");
+                lore.add("<aqua>Right-Click <gray>to rename outfit");
+
+                Material iconMat = Material.LEATHER_CHESTPLATE;
+                int rgb = 0xD4AC6E;
+                for (int s = 0; s < 4; s++) {
+                    ItemStack p = outfit.getItem(s);
+                    if (GarmentItem.isGarment(p)) {
+                        iconMat = p.getType();
+                        Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(p));
+                        if (d != null) rgb = d.getDominantRgb();
+                        break;
+                    }
+                }
+
+                gui.set(uiSlots[idx], SwagGui.leatherItem(iconMat, rgb,
+                        "<gold>" + Text.escape(name) + " <gray>(" + outfit.pieceCount() + " pcs)", lore), e -> {
+                    if (e.getClick() == ClickType.RIGHT) {
+                        clickSound(player);
+                        SwagDialogs.openRenameClosetOutfit(player, slotIdx, name, null);
+                    } else if (e.getClick() == ClickType.SHIFT_LEFT) {
+                        if (cm.withdrawOutfit(player, slotIdx)) {
+                            openCloset(player);
+                        }
+                    } else {
+                        if (cm.swapOutfit(player, slotIdx)) {
+                            openCloset(player);
+                        }
+                    }
+                });
+            }
+        }
+
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.open(player);
+    }
+
+    // ---- 14. Storefront Mannequins (Showcase, Editor & List) ----
+
+    public void openMannequinShowcase(Player viewer, Mannequin m) {
+        ArmorStand stand = CitySwag.getMannequinManager().resolveLoadedStand(m);
+        String rawTitle = Configuration.getGuis().getString("mannequin-showcase.title", "<dark_gray>Showcase: %title%")
+                .replace("%title%", m.getTitle());
+        SwagGui gui = new SwagGui(4, Text.mini(rawTitle));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        EquipmentSlot[] eqOrder = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        String[] labels = {"Hat", "Shirt", "Pants", "Boots"};
+        int[] cardSlots = {10, 12, 14, 16};
+        int count = 0;
+
+        EntityEquipment eq = stand != null ? stand.getEquipment() : null;
+        for (int i = 0; i < eqOrder.length; i++) {
+            ItemStack piece = eq != null ? eq.getItem(eqOrder[i]) : null;
+            if (GarmentItem.isGarment(piece)) {
+                count++;
+                String brand = GarmentItem.getBrandName(piece);
+                ItemStack card = piece.clone();
+                var meta = card.getItemMeta();
+                List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                        ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                lore.add(net.kyori.adventure.text.Component.empty());
+                lore.add(Text.mini("<yellow>Click <gray>to view <gold>" + Text.escape(brand) + "</gold> in Lookbook"));
+                meta.lore(lore);
+                card.setItemMeta(meta);
+
+                gui.set(cardSlots[i], card, e -> {
+                    clickSound(viewer);
+                    openLookbook(viewer, brand, false, 0);
+                });
+            } else {
+                gui.set(cardSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                        "<dark_gray>" + labels[i] + ": Empty"), null);
+            }
+        }
+
+        int trySec = Configuration.getMannequins().getInt("mannequins.try-on-seconds", 12);
+        int finalCount = count;
+        gui.set(22, SwagGui.withGlint(SwagGui.item(Material.ENDER_EYE,
+                "<gold>Try On Preview <gray>(" + trySec + "s)",
+                "<gray>Brand: <gold>" + Text.escape(m.getBrandName()),
+                "<gray>Preview this outfit on your own",
+                "<gray>character in third-person (F5).",
+                "",
+                finalCount > 0 ? "<yellow>Click to try on" : "<dark_gray>No clothes on display yet"), finalCount > 0), e -> {
+            if (stand != null && finalCount > 0) {
+                CitySwag.getMannequinManager().startTryOnPreview(viewer, stand);
+            }
+        });
+
+        gui.set(27, SwagGui.item(Material.BOOK, "<green>Browse Brand in Lookbook",
+                "<gray>Filter Lookbook to <gold>" + Text.escape(m.getBrandName())), e -> {
+            clickSound(viewer);
+            openLookbook(viewer, m.getBrandName(), false, 0);
+        });
+
+        if (CitySwag.getMannequinManager().canManage(viewer, m)) {
+            gui.set(31, SwagGui.item(Material.SHEARS, "<aqua>Edit Mannequin",
+                    "<gray>Change clothes, pose, or title."), e -> {
+                clickSound(viewer);
+                openMannequinEditor(viewer, m);
+            });
+        }
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(viewer);
+            viewer.closeInventory();
+        });
+
+        gui.open(viewer);
+    }
+
+    public void openMannequinEditor(Player player, Mannequin m) {
+        MannequinManager mm = CitySwag.getMannequinManager();
+        if (!mm.canManage(player, m)) {
+            openMannequinShowcase(player, m);
+            return;
+        }
+        ArmorStand stand = mm.resolveLoadedStand(m);
+        if (stand == null) {
+            Text.send(player, "mannequin-unloaded");
+            return;
+        }
+
+        String rawTitle = Configuration.getGuis().getString("mannequin-edit.title", "<dark_gray>Edit Mannequin")
+                .replace("%title%", m.getTitle());
+        SwagGui gui = new SwagGui(4, Text.mini(rawTitle));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        gui.set(4, SwagGui.item(Material.NAME_TAG,
+                "<gold>" + Text.escape(m.getTitle()),
+                "<gray>Brand: <gold>" + Text.escape(m.getBrandName()),
+                "<gray>Click any custom clothing item in",
+                "<gray>your inventory below to dress it.",
+                "",
+                "<yellow>Click to rename"), e -> {
+            clickSound(player);
+            SwagDialogs.openRenameMannequin(player, m);
+        });
+
+        EquipmentSlot[] eqOrder = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        String[] labels = {"Hat", "Shirt", "Pants", "Boots"};
+        int[] cardSlots = {10, 12, 14, 16};
+        EntityEquipment eq = stand.getEquipment();
+
+        for (int i = 0; i < eqOrder.length; i++) {
+            final EquipmentSlot eqSlot = eqOrder[i];
+            ItemStack piece = eq.getItem(eqSlot);
+            if (GarmentItem.isGarment(piece)) {
+                ItemStack card = piece.clone();
+                var meta = card.getItemMeta();
+                List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                        ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                lore.add(net.kyori.adventure.text.Component.empty());
+                lore.add(Text.mini("<yellow>Click <gray>to take off mannequin"));
+                meta.lore(lore);
+                card.setItemMeta(meta);
+
+                gui.set(cardSlots[i], card, e -> {
+                    if (mm.unequipSlotToPlayer(player, m, stand, eqSlot)) {
+                        openMannequinEditor(player, m);
+                    }
+                });
+            } else {
+                gui.set(cardSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                        "<gray>" + labels[i] + " Slot: Empty",
+                        "<gray>Click a " + labels[i].toLowerCase(Locale.ROOT) + " in your",
+                        "<gray>inventory below to place it here."), null);
+            }
+        }
+
+        gui.set(22, SwagGui.item(Material.ARMOR_STAND,
+                "<aqua>Pose: <white>" + m.getPose().title(),
+                "<gray>Non-ticking shop pose.",
+                "",
+                "<yellow>Click to cycle pose"), e -> {
+            clickSound(player);
+            m.setPose(m.getPose().next());
+            mm.applyStandFlags(stand, m.getPose());
+            CitySwag.getDatabaseManager().saveMannequin(m);
+            openMannequinEditor(player, m);
+        });
+
+        gui.set(27, SwagGui.item(Material.ENDER_EYE, "<green>View Customer Showcase"), e -> {
+            clickSound(player);
+            openMannequinShowcase(player, m);
+        });
+
+        gui.set(31, SwagGui.item(Material.RED_STAINED_GLASS_PANE, "<red>Remove Mannequin",
+                "<gray>Returns all clothes on it and",
+                "<gray>unregisters this Armor Stand."), e -> {
+            clickSound(player);
+            SwagDialogs.openConfirmRemoveMannequin(player, m);
+        });
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
+            clickSound(player);
+            player.closeInventory();
+        });
+
+        gui.setBottomClickHandler(e -> {
+            int storageSlot = e.getSlot();
+            if (storageSlot >= 0 && storageSlot < 36) {
+                if (mm.equipFromPlayerStorage(player, m, stand, storageSlot)) {
+                    openMannequinEditor(player, m);
+                }
+            }
+        });
+
+        gui.open(player);
+    }
+
+    public void openMannequinList(Player player) {
+        List<Mannequin> list = CitySwag.getMannequinManager().listAccessible(player);
+        SwagGui gui = new SwagGui(4, Text.mini("<dark_gray>Storefront Mannequins"));
+        gui.fillBorder(Material.GRAY_STAINED_GLASS_PANE);
+
+        if (list.isEmpty()) {
+            gui.set(13, SwagGui.item(Material.ARMOR_STAND, "<gray>No Active Mannequins",
+                    "<gray>Place an empty Armor Stand, look at it,",
+                    "<gray>and run <white>/swag mannequin</white>."), null);
+        }
+
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+        for (int i = 0; i < list.size() && i < slots.length; i++) {
+            Mannequin m = list.get(i);
+            boolean loaded = CitySwag.getMannequinManager().resolveLoadedStand(m) != null;
+            List<String> lore = List.of(
+                    "<gray>Brand: <gold>" + Text.escape(m.getBrandName()),
+                    "<gray>Location: <white>" + Math.round(m.getX()) + ", " + Math.round(m.getY()) + ", " + Math.round(m.getZ())
+                            + " <dark_gray>(" + m.getWorldName() + ")",
+                    "<gray>Pose: <aqua>" + m.getPose().title(),
+                    "",
+                    loaded ? "<yellow>Click to edit mannequin" : "<dark_gray>Walk near this shop chunk to edit"
+            );
+            gui.set(slots[i], SwagGui.item(Material.ARMOR_STAND, "<gold>" + Text.escape(m.getTitle()), lore), e -> {
+                if (!loaded) {
+                    Text.send(player, "mannequin-unloaded");
+                    return;
+                }
+                clickSound(player);
+                openMannequinEditor(player, m);
+            });
+        }
+
+        gui.set(27, SwagGui.item(Material.ARROW, "<yellow>Back to Menu"), e -> {
+            clickSound(player);
+            openAtelier(player);
+        });
+
+        gui.set(35, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(player);
             player.closeInventory();
         });

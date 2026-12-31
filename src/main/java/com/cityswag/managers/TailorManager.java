@@ -712,7 +712,7 @@ public class TailorManager extends Manager implements Listener {
         }
     }
 
-    private boolean isRestrictedByPolice(Player player) {
+    public boolean isRestrictedByPolice(Player player) {
         if (player.hasMetadata("friskConceal") || player.hasMetadata("friskInventoryLocked")) {
             return true;
         }

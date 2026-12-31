@@ -3,6 +3,7 @@ package com.cityswag.commands;
 import com.cityswag.CitySwag;
 import com.cityswag.designs.Garment;
 import com.cityswag.factory.FactoryLine;
+import com.cityswag.mannequin.Mannequin;
 import com.cityswag.menus.SwagDialogs;
 import com.cityswag.utils.Configuration;
 import com.cityswag.utils.Text;
@@ -13,6 +14,8 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 import java.util.Arrays;
@@ -27,8 +30,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
             "menu", "guide", "drafts", "layers", "presets", "template", "paint",
-            "make", "tailor", "upgrades", "pockets", "repair", "factory",
-            "lookbook", "designs", "staff", "reload"
+            "make", "tailor", "upgrades", "pockets", "closet", "inspect",
+            "repair", "factory", "mannequin", "lookbook", "designs", "staff", "reload"
     );
 
     @Override
@@ -124,6 +127,16 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 if (player == null) return true;
                 CitySwag.getTailorManager().openWornPockets(player);
             }
+            case "closet", "wardrobe" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null) return true;
+                CitySwag.getMenuManager().openCloset(player);
+            }
+            case "inspect", "fit" -> {
+                Player player = requireUseOrDesign(sender);
+                if (player == null) return true;
+                handleInspectCommand(player, args);
+            }
             case "steam", "repair" -> {
                 Player player = requireUseOrDesign(sender);
                 if (player == null || !requireLoomIfNotAdmin(player)) return true;
@@ -133,6 +146,11 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Player player = requirePlayer(sender, "cityswag.design");
                 if (player == null) return true;
                 handleFactoryCommand(player, args);
+            }
+            case "mannequin", "mannequins" -> {
+                Player player = requirePlayer(sender, "cityswag.design");
+                if (player == null) return true;
+                handleMannequinCommand(player, args);
             }
             case "designs", "lookbook" -> {
                 Player player = requireUseOrDesign(sender);
@@ -185,6 +203,49 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
         CitySwag.getMenuManager().openFactoryList(player);
     }
 
+    private static void handleInspectCommand(Player viewer, String[] args) {
+        if (args.length >= 2) {
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                target = Bukkit.getPlayer(args[1]);
+            }
+            if (target == null || !target.isOnline()) {
+                Text.send(viewer, "inspect-not-found", "%player%", args[1]);
+                return;
+            }
+            CitySwag.getMenuManager().openInspectFit(viewer, target);
+            return;
+        }
+        Entity lookedAt = viewer.getTargetEntity(8);
+        if (lookedAt instanceof Player targetPlayer) {
+            CitySwag.getMenuManager().openInspectFit(viewer, targetPlayer);
+        } else {
+            CitySwag.getMenuManager().openInspectFit(viewer, viewer);
+        }
+    }
+
+    private static void handleMannequinCommand(Player player, String[] args) {
+        if (args.length >= 2 && args[1].equalsIgnoreCase("list")) {
+            CitySwag.getMenuManager().openMannequinList(player);
+            return;
+        }
+        ArmorStand stand = CitySwag.getMannequinManager().findTargetArmorStand(player);
+        if (stand != null) {
+            Mannequin existing = CitySwag.getMannequinManager().getMannequin(stand.getUniqueId());
+            if (existing != null) {
+                if (CitySwag.getMannequinManager().canManage(player, existing)) {
+                    CitySwag.getMenuManager().openMannequinEditor(player, existing);
+                } else {
+                    CitySwag.getMenuManager().openMannequinShowcase(player, existing);
+                }
+            } else {
+                SwagDialogs.openMannequinSetup(player, stand);
+            }
+            return;
+        }
+        CitySwag.getMenuManager().openMannequinList(player);
+    }
+
     private static boolean requireLoomIfNotAdmin(Player player) {
         if (player.hasPermission("cityswag.command.template")) return true;
         if (CitySwag.getPaintManager().getNearbyRememberedLoom(player) == null) {
@@ -234,10 +295,10 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 return Arrays.stream(Garment.values()).map(Garment::id)
                         .filter(id -> id.startsWith(prefix)).toList();
             }
-            if (sub.equals("factory") && sender.hasPermission("cityswag.design")) {
-                return List.of("list", "create").stream().filter(s -> s.startsWith(prefix)).toList();
+            if ((sub.equals("factory") || sub.equals("mannequin")) && sender.hasPermission("cityswag.design")) {
+                return List.of("list").stream().filter(s -> s.startsWith(prefix)).toList();
             }
-            if (sub.equals("designs") || sub.equals("lookbook")
+            if (sub.equals("designs") || sub.equals("lookbook") || sub.equals("inspect") || sub.equals("fit")
                     || (sub.equals("staff") && sender.hasPermission("cityswag.command.staff"))) {
                 return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                         .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
@@ -251,7 +312,8 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");
-            case "atelier", "menu", "guide", "pockets", "steam", "repair", "lookbook", "designs" ->
+            case "atelier", "menu", "guide", "pockets", "closet", "wardrobe", "inspect", "fit",
+                 "steam", "repair", "lookbook", "designs" ->
                     sender.hasPermission("cityswag.use") || sender.hasPermission("cityswag.design");
             default -> sender.hasPermission("cityswag.design");
         };
