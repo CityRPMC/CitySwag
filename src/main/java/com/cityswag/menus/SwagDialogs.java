@@ -1173,8 +1173,8 @@ public final class SwagDialogs {
                                 + "<gray>Publish as <white>Independent</white> (only you or pattern holders can craft it) or publish under a <gold>/corp</gold> company you work for so authorized employees can craft and sell it.</gray>\n\n"
                                 + "<white>3. Brand Set Bonuses (+10% & +15%)</white>\n"
                                 + "<gray>Wearing 4 clothes from the same <white>Brand + Collection</white> boosts clothing upgrade stats by <green>+10%</green>. Matching jewelry can fill in for 1 missing clothing piece, or upgrade a full 4-piece clothing set + matching jewelry to <gold>+15%</gold>.</gray>\n\n"
-                                + "<white>4. Unlimited vs Limited Editions</white>\n"
-                                + "<gray>Set <white>Max Copies</white> to <white>0</white> for Unlimited shop stock, or <white>1+</white> for numbered Limited Editions (such as #1/10) that cannot have patterns printed.</gray>"),
+                                + "<white>4. Unlimited vs Limited Editions & /swag sync</white>\n"
+                                + "<gray>Set <white>Max Copies</white> to <white>0</white> for Unlimited shop stock, or <white>1+</white> for numbered Limited Editions (such as #1/10) that cannot have patterns printed. New designs are added to the main server pack automatically on restart; until then, anyone can run <white>/swag sync</white> to view brand-new textures right away.</gray>"),
 
                 guidePage(player, "<green>3. Crafting", "<green>3. Crafting Clothes & Wearable Bags",
                         "<white>1. Crafting at a Loom (Artists)</white>\n"

@@ -9,7 +9,8 @@
 | Permission Node | Default | Grants |
 | :--- | :--- | :--- |
 | `cityswag.command.guide` | `true` | Open the 10-page `/swag guide` handbook dialog |
-| `cityswag.use` | `true` | Open `/swag menu`, equip `/swag jewelry`, open `/swag pockets` & `/swag bag`, store/swap outfits in `/swag closet`, inspect outfits with `/swag inspect`, repair clothes via `/swag repair`, melt unequipped jewelry (`85%`) via `/swag melt`, browse/upvote in `/swag lookbook`, and preview Storefront Mannequins |
+| `cityswag.command.sync` | `true` | Run `/swag sync` to manually load custom designs published since the last server restart |
+| `cityswag.use` | `true` | Open `/swag menu`, run `/swag sync`, equip `/swag jewelry`, open `/swag pockets` & `/swag bag`, store/swap outfits in `/swag closet`, inspect outfits with `/swag inspect`, repair clothes via `/swag repair`, melt unequipped jewelry (`85%`) via `/swag melt`, browse/upvote in `/swag lookbook`, and preview Storefront Mannequins |
 | `cityswag.design` | `op` | Full Designer / Tailor access (includes `cityswag.use`): open the 3-Map Painting Studio at a Loom, save/clone colorways in `/swag drafts`, publish designs (`/swag make`), craft clothes/bags/patterns & `8..1,728` jewelry (`/swag tailor`), add clothing upgrades or incremental jewelry ore (`/swag upgrades`), register Storefront Mannequins (`/swag mannequin`), and build/run Factories (`/swag factory`) |
 | `cityswag.artist` | `op` | Role alias with children `cityswag.design: true` and `cityswag.use: true` (convenient for servers with an `artist` role) |
 | `cityswag.drafts.<N>` | `false` | Overrides a designer's maximum saved draft slots up to `settings.max-draft-slots` (for example `cityswag.drafts.10` or `cityswag.drafts.20`) |

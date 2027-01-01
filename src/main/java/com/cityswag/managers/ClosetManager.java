@@ -279,7 +279,7 @@ public class ClosetManager extends Manager implements Listener {
         CitySwag.getDatabaseManager().saveClosetOutfit(updated);
 
         if (needsUnsyncedPack && CitySwag.getTempPackServer() != null) {
-            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
+            CitySwag.getTempPackServer().notifySyncHintIfNeeded(player);
         }
         tm.recalculatePlayerAttributes(player);
         player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.9f, 1.15f);

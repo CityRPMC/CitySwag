@@ -365,7 +365,7 @@ public class MannequinManager extends Manager implements Listener {
         }
 
         if (anyUnsynced && CitySwag.getTempPackServer() != null) {
-            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(viewer);
+            CitySwag.getTempPackServer().notifySyncHintIfNeeded(viewer);
         }
 
         int seconds = Math.clamp(Configuration.getMannequins().getInt("mannequins.try-on-seconds", 12), 5, 30);
@@ -419,14 +419,14 @@ public class MannequinManager extends Manager implements Listener {
         event.setCancelled(true);
         Player player = event.getPlayer();
 
-        // Ensure any unsynced textures on the mannequin load for viewers clicking it
+        // Hint /swag sync if the mannequin displays unsynced designs (never auto-reload)
         EntityEquipment eq = stand.getEquipment();
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack piece = eq.getItem(slot);
             if (GarmentItem.isGarment(piece)) {
                 Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(piece));
                 if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
-                    CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
+                    CitySwag.getTempPackServer().notifySyncHintIfNeeded(player);
                     break;
                 }
             }

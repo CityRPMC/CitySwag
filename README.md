@@ -78,6 +78,7 @@ All commands use `/swag` (alias: `/cityswag`) and filter tab-completion and `/sw
 | `/swag pockets` (`/swag bag`) | `cityswag.use` | `true` | Open storage on worn Cargo Pockets and your Wearable Bag |
 | `/swag closet` | `cityswag.use` | `true` | View or swap up to 5 saved 10-slot outfits (swap near a Loom) |
 | `/swag inspect [player]` | `cityswag.use` | `true` | Inspect your own or another player's 10-slot outfit & brand |
+| `/swag sync` | `cityswag.command.sync` | `true` | Manually load newly published textures before the next server restart |
 | `/swag repair` | `cityswag.use` | `true` | Restore worn clothing Condition to `100%` near a Loom |
 | `/swag lookbook [search]` | `cityswag.use` | `true` | Browse, filter, and upvote published designs |
 | `/swag presets` | `cityswag.design` | `op` | Pick a Clothing, Jewelry, or Wearable Bag template |

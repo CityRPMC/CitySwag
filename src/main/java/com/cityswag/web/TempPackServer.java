@@ -35,7 +35,7 @@ import java.util.zip.ZipOutputStream;
  * Lightweight embedded HTTP server hosting:
  *  1. Private per-session "TEST FIT" stacked resource packs while painting.
  *  2. A single combined stacked resource pack containing all newly published designs that have
- *     not yet been globally synced into Nexo, pushed automatically to designers and wearers.
+ *     not yet been globally synced into Nexo, loaded manually on demand via /swag sync.
  */
 public class TempPackServer extends Manager {
 
@@ -153,8 +153,31 @@ public class TempPackServer extends Manager {
         return server != null && currentUnsyncedBundle != null && currentUnsyncedRev > 0;
     }
 
+    public boolean hasPlayerLoadedCurrentRevision(Player player) {
+        int rev = this.currentUnsyncedRev;
+        if (rev <= 0) return true;
+        if (player == null) return false;
+        LoadedUnsynced prev = playerUnsyncedState.get(player.getUniqueId());
+        return prev != null && prev.revision() == rev;
+    }
+
+    /** Sends a clickable /swag sync chat hint if new unsynced designs exist and the player hasn't synced them yet. */
+    public void notifySyncHintIfNeeded(Player player) {
+        if (player == null || !player.isOnline() || !hasUnsyncedBundle()) return;
+        if (hasPlayerLoadedCurrentRevision(player)) return;
+        com.cityswag.utils.Text.send(player, "sync-hint");
+    }
+
     /** Pushes the current combined unsynced pack to {@code player} if they don't already have this revision loaded. */
     public boolean ensurePlayerHasUnsyncedPack(Player player) {
+        return syncPlayerUnsyncedPack(player, false);
+    }
+
+    /**
+     * Manually pushes the current combined unsynced pack to {@code player}.
+     * When {@code force} is true (e.g. {@code /swag sync}), re-sends the pack even if the revision was already sent.
+     */
+    public boolean syncPlayerUnsyncedPack(Player player, boolean force) {
         PackHandle bundle = this.currentUnsyncedBundle;
         int rev = this.currentUnsyncedRev;
         if (server == null || bundle == null || rev <= 0 || player == null || !player.isOnline()) {
@@ -162,7 +185,7 @@ public class TempPackServer extends Manager {
         }
 
         LoadedUnsynced prev = playerUnsyncedState.get(player.getUniqueId());
-        if (prev != null && prev.revision() == rev) {
+        if (!force && prev != null && prev.revision() == rev) {
             return false;
         }
         if (prev != null) {
@@ -170,7 +193,7 @@ public class TempPackServer extends Manager {
         }
         playerUnsyncedState.put(player.getUniqueId(), new LoadedUnsynced(rev, bundle.packUuid()));
         player.addResourcePack(bundle.packUuid(), bundle.url(), bundle.sha1(),
-                "CitySwag: loading newly published clothing textures.", false);
+                "CitySwag: loading newly published textures.", false);
         return true;
     }
 

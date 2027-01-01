@@ -46,6 +46,7 @@ lang:
   help:
     - "<gold>CitySwag <gray>- Sneak + Right-Click a <yellow>Loom</yellow> to open the menu."
     - "<yellow>/swag guide<gray> - open the CitySwag guide"
+    - "<yellow>/swag sync<gray> - load brand-new designs made since the last server restart"
     - "<yellow>/swag menu<gray> - open the clothing menu"
     - "<yellow>/swag jewelry<gray> - equip custom jewelry & wearable bags"
     - "<yellow>/swag melt<gray> - melt unequipped jewelry for 85% materials back (near a Loom)"
@@ -143,6 +144,10 @@ lang:
   created: "<green>Published <white>%name%</white> (<gold>%brand%</gold>). You can craft it at a Loom."
   create-failed: "<red>Could not save that design."
   pack-pending: "<gray>Saved. Global textures will update on the next pack reload."
+  sync-hint: "<gray>New design not visible yet? Run <click:run_command:'/swag sync'><yellow>/swag sync</yellow></click> to load new textures (added to the main pack automatically on restart)."
+  sync-loaded: "<green>Loading new designs published since the last server restart..."
+  sync-up-to-date: "<green>All published designs are already in the main server resource pack."
+  sync-unavailable: "<yellow>New texture sync isn't available right now. New designs will load after the next server restart."
   inventory-full: "<red>Your inventory is full."
   copied: "<green>Spawned a copy of <white>%name%</white>."
   removed: "<yellow>Removed <white>%name%</white> by %designer%."

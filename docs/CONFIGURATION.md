@@ -51,7 +51,7 @@ All schema migrations (`cityswag_designs`, `cityswag_drafts`, `cityswag_upvotes`
     port: 8765
     public-url: "http://YOUR_SERVER_IP:8765"
 ```
-- **Recommended Production Flow (`pack-reload-delay-seconds: 0`):** Leave automatic global Nexo reloads off so publishing never interrupts online players. `TempPackServer` serves a lightweight stacked resource pack over `public-url` strictly for `TEST FIT` previews and designs published since the last Nexo pack build. Whenever `plugins/Nexo/pack/pack.zip` updates (on `/nexo reload pack` or server restart), `CitySwag` detects the new timestamp and retires the temporary pack entries automatically.
+- **Recommended Production Flow (`pack-reload-delay-seconds: 0`):** Leave automatic global Nexo reloads off so publishing never interrupts online players. Published assets are written immediately into `plugins/Nexo/pack/external_packs/CitySwag` so they compile into Nexo's main `pack.zip` automatically on the next server restart (or `/nexo reload pack`). In the meantime, `TempPackServer` hosts a lightweight stacked pack that never auto-reloads bystanders; players only load it manually when they want via `/swag sync` (or the Lookbook / Inspect `Sync New Textures` button), and `Test Fit` uses it on the studio canvas. Whenever `plugins/Nexo/pack/pack.zip` updates, `CitySwag` detects the new timestamp and retires the temporary pack entries automatically.
 - **Reverse Proxy Support:** You can proxy `https://packs.example.com` to `127.0.0.1:8765` (`bind-host: "127.0.0.1"`, `public-url: "https://packs.example.com"`).
 
 ### Discord Moderation Webhook

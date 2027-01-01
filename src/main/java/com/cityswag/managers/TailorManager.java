@@ -562,7 +562,7 @@ public class TailorManager extends Manager implements Listener {
         }
 
         if (!design.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
-            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
+            CitySwag.getTempPackServer().notifySyncHintIfNeeded(player);
         }
 
         String tierLabel = jMat != null
@@ -969,7 +969,7 @@ public class TailorManager extends Manager implements Listener {
 
         Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(oneToEquip));
         if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
-            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(player);
+            CitySwag.getTempPackServer().notifySyncHintIfNeeded(player);
         }
 
         recalculatePlayerAttributes(player);

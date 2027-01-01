@@ -1663,8 +1663,9 @@ public class MenuManager extends Manager implements Listener {
                 }
                 if (click == ClickType.RIGHT && !design.isSyncedToNexo()) {
                     TempPackServer temp = CitySwag.getTempPackServer();
-                    if (temp != null && temp.ensurePlayerHasUnsyncedPack(player)) {
+                    if (temp != null && temp.syncPlayerUnsyncedPack(player, true)) {
                         clickSound(player);
+                        Text.send(player, "sync-loaded");
                     }
                     return;
                 }
@@ -1724,11 +1725,13 @@ public class MenuManager extends Manager implements Listener {
 
         TempPackServer temp = CitySwag.getTempPackServer();
         if (temp != null && temp.hasUnsyncedBundle()) {
-            gui.set(52, SwagGui.item(Material.SPYGLASS, "<aqua>Load New Textures",
+            gui.set(52, SwagGui.item(Material.SPYGLASS, "<aqua>Sync New Textures (/swag sync)",
                     "<gray>Loads designs published since",
-                    "<gray>the last pack reload."), e -> {
+                    "<gray>the last server restart."), e -> {
                 clickSound(player);
-                temp.ensurePlayerHasUnsyncedPack(player);
+                if (temp.syncPlayerUnsyncedPack(player, true)) {
+                    Text.send(player, "sync-loaded");
+                }
             });
         }
 
@@ -2129,11 +2132,12 @@ public class MenuManager extends Manager implements Listener {
         int[] cardSlots = {10, 12, 14, 16};
         int wornClothesCount = 0;
 
+        boolean[] anyUnsynced = {false};
         for (int i = 0; i < eqOrder.length; i++) {
             ItemStack piece = tInv.getItem(eqOrder[i]);
             if (GarmentItem.isGarment(piece)) {
                 wornClothesCount++;
-                placeInspectCard(viewer, gui, cardSlots[i], piece);
+                if (placeInspectCard(viewer, gui, cardSlots[i], piece)) anyUnsynced[0] = true;
             } else {
                 gui.set(cardSlots[i], SwagGui.item(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
                         "<dark_gray>" + labels[i] + ": None",
@@ -2149,7 +2153,7 @@ public class MenuManager extends Manager implements Listener {
             ItemStack piece = acc != null ? acc.get(slot) : null;
             if (GarmentItem.isGarment(piece)) {
                 wornAccCount++;
-                placeInspectCard(viewer, gui, accCardSlots[j], piece);
+                if (placeInspectCard(viewer, gui, accCardSlots[j], piece)) anyUnsynced[0] = true;
             } else {
                 gui.set(accCardSlots[j], SwagGui.item(Material.GRAY_STAINED_GLASS_PANE,
                         "<dark_gray>" + slot.title() + ": None",
@@ -2185,6 +2189,21 @@ public class MenuManager extends Manager implements Listener {
             openLookbook(viewer, null, false, 0);
         });
 
+        TempPackServer temp = CitySwag.getTempPackServer();
+        if (anyUnsynced[0] && temp != null && temp.hasUnsyncedBundle()) {
+            gui.set(40, SwagGui.item(Material.SPYGLASS, "<aqua>Sync New Textures (/swag sync)",
+                    "<gray>This outfit includes a design published",
+                    "<gray>since the last server restart.",
+                    "",
+                    "<yellow>Click <gray>to load new textures"), e -> {
+                clickSound(viewer);
+                if (temp.syncPlayerUnsyncedPack(viewer, true)) {
+                    Text.send(viewer, "sync-loaded");
+                }
+            });
+            temp.notifySyncHintIfNeeded(viewer);
+        }
+
         gui.set(44, SwagGui.item(Material.BARRIER, "<red>Close"), e -> {
             clickSound(viewer);
             viewer.closeInventory();
@@ -2193,12 +2212,10 @@ public class MenuManager extends Manager implements Listener {
         gui.open(viewer);
     }
 
-    private void placeInspectCard(Player viewer, SwagGui gui, int slotIdx, ItemStack piece) {
+    private boolean placeInspectCard(Player viewer, SwagGui gui, int slotIdx, ItemStack piece) {
         String brand = GarmentItem.getBrandName(piece);
         Design d = CitySwag.getDatabaseManager().getDesign(GarmentItem.getDesignId(piece));
-        if (d != null && !d.isSyncedToNexo() && CitySwag.getTempPackServer() != null) {
-            CitySwag.getTempPackServer().ensurePlayerHasUnsyncedPack(viewer);
-        }
+        boolean unsynced = d != null && !d.isSyncedToNexo();
         ItemStack card = piece.clone();
         var meta = card.getItemMeta();
         List<net.kyori.adventure.text.Component> lore = meta.lore() != null
@@ -2212,6 +2229,7 @@ public class MenuManager extends Manager implements Listener {
             clickSound(viewer);
             openLookbook(viewer, brand, false, 0);
         });
+        return unsynced;
     }
 
     // ---- 12b. Custom Jewelry & Wearable Bags Loadout (/swag jewelry) ----

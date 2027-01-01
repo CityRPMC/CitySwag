@@ -33,11 +33,15 @@ permissions:
   cityswag.command.guide:
     description: Open the in-game /swag guide handbook.
     default: true
+  cityswag.command.sync:
+    description: Manually load newly published custom textures before the next server restart (/swag sync).
+    default: true
   cityswag.use:
-    description: Wear custom gear, open Cargo Pockets & Wearable Bags, swap Closet outfits, inspect players, repair clothes, melt jewelry (85%), and browse the Lookbook.
+    description: Wear custom gear, sync new textures, open Cargo Pockets & Wearable Bags, swap Closet outfits, inspect players, repair clothes, melt jewelry (85%), and browse the Lookbook.
     default: true
     children:
       cityswag.command.guide: true
+      cityswag.command.sync: true
   cityswag.design:
     description: Open the Painting Studio, manage drafts, publish designs, craft clothes/jewelry/bags/patterns, add upgrades, register mannequins, and run factories.
     default: op

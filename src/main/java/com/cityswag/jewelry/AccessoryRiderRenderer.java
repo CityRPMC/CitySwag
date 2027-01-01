@@ -406,9 +406,6 @@ public final class AccessoryRiderRenderer extends Manager implements Listener {
                     return;
                 }
 
-                // Ensure any unsynced custom 16x16 item textures are pushed to the viewer
-                ensureViewerHasUnsyncedAccessoryTextures(viewer, desired.values());
-
                 for (VirtualRider vr : state.riders.values()) {
                     float yaw = (vr.slot == Garment.FACE) ? headYaw : bodyYaw;
                     float pitch = (vr.slot == Garment.FACE) ? headPitch : 0f;
@@ -554,20 +551,6 @@ public final class AccessoryRiderRenderer extends Manager implements Listener {
     private static boolean hasVisibleChestPiece(Player owner) {
         ItemStack chest = owner.getInventory().getChestplate();
         return chest != null && !chest.getType().isAir();
-    }
-
-    private static void ensureViewerHasUnsyncedAccessoryTextures(Player viewer, Collection<ItemStack> items) {
-        var temp = CitySwag.getTempPackServer();
-        if (temp == null || !temp.isRunning()) return;
-        for (ItemStack it : items) {
-            String designId = GarmentItem.getDesignId(it);
-            if (designId == null) continue;
-            Design d = CitySwag.getDatabaseManager().getDesign(designId);
-            if (d != null && !d.isSyncedToNexo()) {
-                temp.ensurePlayerHasUnsyncedPack(viewer);
-                return;
-            }
-        }
     }
 
     // ---- 3D Local Slot Transforms (Relative to Player Passenger Mount Y = +1.80) ----

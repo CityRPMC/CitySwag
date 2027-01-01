@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 public class SwagCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
-            "menu", "guide", "jewelry", "melt", "bag", "drafts", "layers", "presets", "template", "paint",
+            "menu", "guide", "sync", "jewelry", "melt", "bag", "drafts", "layers", "presets", "template", "paint",
             "make", "tailor", "upgrades", "pockets", "closet", "inspect",
             "repair", "factory", "mannequin", "lookbook", "designs", "staff", "reload"
     );
@@ -80,6 +80,33 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 Player player = requirePlayer(sender, "cityswag.command.guide");
                 if (player == null) return true;
                 SwagDialogs.openGuide(player);
+            }
+            case "sync", "textures", "loadpack" -> {
+                if (!(sender instanceof Player player)) {
+                    Text.send(sender, "player-only");
+                    return true;
+                }
+                if (!player.hasPermission("cityswag.command.sync")
+                        && !player.hasPermission("cityswag.use")
+                        && !player.hasPermission("cityswag.design")) {
+                    Text.send(player, "no-permission");
+                    return true;
+                }
+                CitySwag.getDesignManager().checkNexoCompiledPackMtime();
+                var temp = CitySwag.getTempPackServer();
+                if (temp == null || !temp.isRunning()) {
+                    Text.send(player, "sync-unavailable");
+                    return true;
+                }
+                if (!temp.hasUnsyncedBundle()) {
+                    Text.send(player, "sync-up-to-date");
+                    return true;
+                }
+                if (temp.syncPlayerUnsyncedPack(player, true)) {
+                    Text.send(player, "sync-loaded");
+                } else {
+                    Text.send(player, "sync-unavailable");
+                }
             }
             case "drafts" -> {
                 Player player = requirePlayer(sender, "cityswag.design");
@@ -339,6 +366,10 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
     private static boolean hasSubPermission(CommandSender sender, String sub) {
         return switch (sub) {
             case "guide", "handbook" -> sender.hasPermission("cityswag.command.guide");
+            case "sync", "textures", "loadpack" ->
+                    sender.hasPermission("cityswag.command.sync")
+                            || sender.hasPermission("cityswag.use")
+                            || sender.hasPermission("cityswag.design");
             case "template", "paint" -> sender.hasPermission("cityswag.command.template");
             case "staff" -> sender.hasPermission("cityswag.command.staff");
             case "reload" -> sender.hasPermission("cityswag.command.reload");

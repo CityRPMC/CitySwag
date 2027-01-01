@@ -26,7 +26,6 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
@@ -213,7 +212,7 @@ public class DesignManager extends Manager implements Listener {
             // Post async Front/Back + UV audit card to Discord
             DiscordWebhook.sendPublishedAudit(plugin, design, painting, designerSkin);
 
-            // Rebuild combined unsynced pack and push immediately to the designer
+            // Rebuild combined unsynced pack (loaded manually by players via /swag sync until restart)
             refreshUnsyncedBundle();
             if (player.isOnline()) {
                 if (Configuration.getConfig().getBoolean("settings.give-designer-first-copy", true)) {
@@ -222,7 +221,7 @@ public class DesignManager extends Manager implements Listener {
                 TempPackServer temp = CitySwag.getTempPackServer();
                 if (temp != null && temp.isRunning()
                         && Configuration.getConfig().getLong("settings.pack-reload-delay-seconds", 0) <= 0) {
-                    temp.ensurePlayerHasUnsyncedPack(player);
+                    temp.notifySyncHintIfNeeded(player);
                 }
             }
             if (this.scheduleReload()) {
@@ -316,28 +315,14 @@ public class DesignManager extends Manager implements Listener {
         return nexoPackRoot.resolve("pack.zip").toFile();
     }
 
-    // ---- Automatic Unsynced Texture Delivery When Wearing Unsynced Garments ----
+    // ---- Non-Automatic /swag sync Hint When Equipping Unsynced Garments ----
 
     @EventHandler
     public void onArmorEquip(PlayerArmorChangeEvent event) {
         ItemStack newItem = event.getNewItem();
         if (isUnsyncedGarment(newItem)) {
             TempPackServer temp = CitySwag.getTempPackServer();
-            if (temp != null) temp.ensurePlayerHasUnsyncedPack(event.getPlayer());
-        }
-    }
-
-    @EventHandler
-    public void onJoinCheckWornArmor(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        for (ItemStack armor : player.getInventory().getArmorContents()) {
-            if (isUnsyncedGarment(armor)) {
-                Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    TempPackServer temp = CitySwag.getTempPackServer();
-                    if (temp != null && player.isOnline()) temp.ensurePlayerHasUnsyncedPack(player);
-                }, 25L);
-                break;
-            }
+            if (temp != null) temp.notifySyncHintIfNeeded(event.getPlayer());
         }
     }
 
