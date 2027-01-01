@@ -70,13 +70,13 @@ class FactoryAndMinetorioTest {
     }
 
     @Test
-    void factoriesConfigAndSundayPermissionGateVerified() {
+    void factoriesConfigVanillaDefaultsAndPublicReleasePermissionsVerified() {
         YamlConfiguration factories = YamlConfiguration.loadConfiguration(
                 Path.of("src/main/resources/factories.yml").toFile());
-        assertEquals(List.of("minetorio:mt_advanced_spare_parts:2"),
+        assertEquals(List.of("REDSTONE_BLOCK:2", "PISTON:2"),
                 factories.getStringList("setup-ingredients"));
         assertEquals(32, factories.getInt("maintenance.interval-items"));
-        assertEquals(List.of("minetorio:mt_advanced_spare_parts:1", "STRING:4"),
+        assertEquals(List.of("COPPER_INGOT:2", "STRING:4"),
                 factories.getStringList("maintenance.ingredients"));
         assertEquals(20, factories.getInt("cycle-seconds.STANDARD"));
         assertEquals(30, factories.getInt("cycle-seconds.REFINED"));
@@ -84,10 +84,12 @@ class FactoryAndMinetorioTest {
         assertEquals(2, factories.getInt("limits.max-per-player"));
         assertEquals(6, factories.getInt("limits.max-per-corp"));
 
-        // Keep permissions gated to op until Sunday public launch
+        // Public release permissions: Nexo required, cityswag.use open to all players, design/artist gated to op/groups
         YamlConfiguration pluginYml = YamlConfiguration.loadConfiguration(
                 Path.of("src/main/resources/plugin.yml").toFile());
-        assertEquals("op", pluginYml.getString("permissions.cityswag.use.default"));
+        assertEquals(List.of("Nexo"), pluginYml.getStringList("depend"));
+        assertTrue(pluginYml.getBoolean("permissions.cityswag.use.default"));
         assertEquals("op", pluginYml.getString("permissions.cityswag.design.default"));
+        assertEquals("op", pluginYml.getString("permissions.cityswag.artist.default"));
     }
 }

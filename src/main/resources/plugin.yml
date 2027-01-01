@@ -3,35 +3,64 @@ main: com.cityswag.CitySwag
 version: ${project.version}
 author: CityRPMC
 api-version: '26.2'
-description: Design, tailor, and manufacture custom clothing on CityRP.
-softdepend: [Nexo, Vault, CityCorp, Minetorio, Bolt, WorldGuard, MarriageMaster]
+description: Design, craft, upgrade, and manufacture custom clothing, jewelry, and wearable bags.
+depend: [Nexo]
+softdepend:
+  - Vault
+  - WorldGuard
+  - Bolt
+  - MarriageMaster
+  - MarriagePaper
+  - WeaponMechanics
+  - LiteFish
+  - LiteFishSellLimit
+  - CityCorp
+  - Minetorio
+  - CityArmory
+  - CityGuns
+  - CityHealth
+  - CitySpices
+  - CityPolice
+  - CityVehicles
+  - CityMines
+  - CityDeath
 commands:
   swag:
-    description: CitySwag clothing studio, tailoring, pockets, factories, and catalog commands.
+    description: CitySwag clothing studio, tailoring, jewelry, pockets, closet, factories, and lookbook commands.
     aliases: [cityswag]
     usage: /swag
 permissions:
   cityswag.command.guide:
-    description: Open the in-game /swag guide preview dialog.
+    description: Open the in-game /swag guide handbook.
     default: true
   cityswag.use:
-    description: Access Cargo Pockets, repair clothes at a Loom, open the Guide, and browse the Lookbook.
-    default: op
+    description: Wear custom gear, open Cargo Pockets & Wearable Bags, swap Closet outfits, inspect players, repair clothes, melt jewelry (85%), and browse the Lookbook.
+    default: true
+    children:
+      cityswag.command.guide: true
   cityswag.design:
-    description: Open the Clothing Studio, manage drafts, publish designs, tailor clothes, and run factories.
+    description: Open the Painting Studio, manage drafts, publish designs, craft clothes/jewelry/bags/patterns, add upgrades, register mannequins, and run factories.
     default: op
+    children:
+      cityswag.use: true
+  cityswag.artist:
+    description: Role alias granting full Artist (cityswag.design + cityswag.use) capabilities.
+    default: op
+    children:
+      cityswag.design: true
+      cityswag.use: true
   cityswag.bypass.limits:
-    description: Bypass minimum UV coverage, publish cooldowns, design/factory caps, and registration fees.
+    description: Bypass minimum UV coverage, publish cooldowns, design/factory/mannequin caps, and registration fees.
     default: false
   cityswag.command.template:
-    description: Open a floating painting studio anywhere without a Loom block.
+    description: Open a floating painting studio anywhere without standing near a Loom.
     default: op
   cityswag.command.copy:
-    description: Spawn admin test copies from /swag lookbook.
+    description: Spawn uninvested admin test copies directly from /swag lookbook.
     default: op
   cityswag.command.staff:
-    description: View all designs/factories and remove rule-breaking ones.
+    description: View all published designs across brands and remove rule-breaking designs.
     default: op
   cityswag.command.reload:
-    description: Reload CitySwag configuration files.
+    description: Reload CitySwag YAML configuration files.
     default: op

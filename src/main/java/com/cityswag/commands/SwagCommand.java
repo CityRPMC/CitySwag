@@ -44,7 +44,19 @@ public class SwagCommand implements CommandExecutor, TabCompleter {
                 SwagDialogs.openGuide(p);
                 return true;
             }
-            Configuration.getConfig().getStringList("lang.help").forEach(line -> sender.sendMessage(Text.mini(line)));
+            boolean canDesign = sender.hasPermission("cityswag.design");
+            boolean canStaff = sender.hasPermission("cityswag.command.staff");
+            for (String line : Configuration.getConfig().getStringList("lang.help")) {
+                if (!canStaff && line.contains("/swag staff")) continue;
+                if (!canDesign && (line.contains("/swag drafts")
+                        || line.contains("/swag tailor")
+                        || line.contains("/swag factory")
+                        || line.contains("/swag mannequin")
+                        || line.contains("/swag make"))) {
+                    continue;
+                }
+                sender.sendMessage(Text.mini(line));
+            }
             return true;
         }
 

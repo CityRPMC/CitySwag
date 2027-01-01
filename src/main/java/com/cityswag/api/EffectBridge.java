@@ -147,6 +147,10 @@ public final class EffectBridge {
         return tailorManager.snatchRandomEquippedJewelry(victim);
     }
 
+    public ItemStack stealRandomEquippedJewelry(Player victim) {
+        return snatchRandomEquippedJewelry(victim);
+    }
+
     public void refreshPlayerFit(Player player) {
         if (tailorManager != null && player != null) {
             tailorManager.recalculatePlayerAttributes(player);

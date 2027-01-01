@@ -1132,7 +1132,29 @@ public final class SwagDialogs {
 
     // ---- 8. Paper 26.2 Native Dialog Guide (/swag guide) ----
 
+    private static String formatSpecSummary(List<NexoHook.IngredientSpec> specs, String fallback) {
+        if (specs == null || specs.isEmpty()) return fallback;
+        return String.join(" + ", specs.stream()
+                .map(s -> s.amount() + "x " + Text.escape(s.displayName()))
+                .toList());
+    }
+
     public static void openGuide(Player player) {
+        String sixthName = Text.escape(JewelryMaterial.AZALITE.getDisplayName());
+        String sixthUnit = Text.escape(JewelryMaterial.AZALITE.getUnitLabel());
+        String sixthColor = JewelryMaterial.AZALITE.getColorTag();
+        var fm = CitySwag.getFactoryManager();
+        String setupCostSummary = fm != null
+                ? formatSpecSummary(fm.getSetupIngredients(), "2x Block of Redstone + 2x Piston")
+                : "2x Block of Redstone + 2x Piston";
+        String maintCostSummary = fm != null
+                ? formatSpecSummary(fm.getMaintenanceIngredients(), "2x Copper Ingot + 4x String")
+                : "2x Copper Ingot + 4x String";
+        boolean hasMinetorio = Bukkit.getPluginManager().isPluginEnabled("Minetorio");
+        String minetorioSentence = hasMinetorio
+                ? "Placing an authorized <aqua>Minetorio Battery</aqua> directly next to the Factory Loom overclocks it to run <green>1.5x faster</green> with <green>50% less Tune-Up wear</green>. "
+                : "";
+
         List<Dialog> pages = List.of(
                 guidePage(player, "<gold>1. Painting", "<gold>1. Painting Clothes, Jewelry & Bags (Artists)",
                         "<white>1. Open the Studio Menu</white>\n"
@@ -1185,13 +1207,13 @@ public final class SwagDialogs {
                                 + "<white>3. Repairing at Any Loom (/swag repair)</white>\n"
                                 + "<gray>Any player can stand near a Loom and open <white>Repair Clothes</white> (<white>/swag repair</white>) with <white>2x String</white> and <white>1x Water Bottle</white> (your empty glass bottle is returned) to restore an item to 100%.</gray>"),
 
-                guidePage(player, "<gold>6. Factories", "<gold>6. Factories, Minetorio Power & Shops",
+                guidePage(player, "<gold>6. Factories", "<gold>6. Factories & Retail Shops",
                         "<white>1. Building a Factory (Artists)</white>\n"
-                                + "<gray>Place two Barrels on opposite sides of a Loom: <white>[Barrel] [Loom] [Barrel]</white>. Sneak + Right-Click the Loom and click <gold>Set Up Factory</gold> (costs <white>2x Advanced Spare Parts</white> from Minetorio).</gray>\n\n"
+                                + "<gray>Place two Barrels on opposite sides of a Loom: <white>[Barrel] [Loom] [Barrel]</white>. Sneak + Right-Click the Loom and click <gold>Set Up Factory</gold> (costs <white>" + setupCostSummary + "</white>).</gray>\n\n"
                                 + "<white>2. Running Batches & Jewelry Material</white>\n"
                                 + "<gray>Right-click the Factory Loom to pick Quality, Clothing Upgrades, and Factory Jewelry Material, then press Start. Load a <white>16-Use Pattern</white> and materials into the Input Barrel. Factories craft Unlimited clothes, bags, pins, and base <white>8 / 16 / 32</white> jewelry (64 to 1,728 pieces must be hand-crafted by an Artist).</gray>\n\n"
-                                + "<white>3. Minetorio Power & Tune-Ups</white>\n"
-                                + "<gray>Placing an authorized <aqua>Minetorio Battery</aqua> directly next to the Factory Loom overclocks it to run <green>1.5x faster</green> with <green>50% less Tune-Up wear</green>. Every 32 wear points, click <white>Tune Up</white> (<white>1x Advanced Spare Parts + 4x String</white>). Unlimited items stack cleanly in <gold>/corp</gold> ChestShops.</gray>"),
+                                + "<white>3. Tune-Ups & Retail Shops</white>\n"
+                                + "<gray>" + minetorioSentence + "Every 32 wear points, click <white>Tune Up</white> (<white>" + maintCostSummary + "</white>). Unlimited items stack cleanly in ChestShops.</gray>"),
 
                 guidePage(player, "<aqua>7. Closet & Shops", "<aqua>7. Closet, Inspect & Mannequins",
                         "<white>1. Wardrobe Closet (/swag closet)</white>\n"
@@ -1205,7 +1227,7 @@ public final class SwagDialogs {
                         "<white>1. 6 Accessory Slots & 3D Toggle (/swag jewelry)</white>\n"
                                 + "<gray>Equip <white>Eyewear, Neck, Bag, Wrist, Ring</white>, and <white>Pin</white> items in <white>/swag jewelry</white>. Toggle up to <white>3</white> of your Eyewear, Neck, Bag, and Wrist items to render visibly in 3D on your character while keeping perks active on all slots.</gray>\n\n"
                                 + "<white>2. 6 Materials & 7 Strict Milestones (8 to 1,728)</white>\n"
-                                + "<gray>Eyewear, Neck, Wrist, and Rings are crafted from <white>Copper, Lapis, Gold, Emerald</white>, or <white>Diamond</white> blocks, or <white>Azalite Ingots</white> (1:1 count). Stats jump strictly at <white>8, 16, 32, 64, 256, 576</white>, and <white>1,728</white> units. Artists can craft at any milestone or add more ore step-by-step in <white>Add Upgrades</white>. <white>Pins</white> use <white>2x Iron Ingot + 1x Dye</white> (cosmetic, 0 weight).</gray>\n\n"
+                                + "<gray>Eyewear, Neck, Wrist, and Rings are crafted from <white>Copper, Lapis, Gold, Emerald</white>, or <white>Diamond</white> blocks, or <white>" + sixthUnit + "s</white> (1:1 count). Stats jump strictly at <white>8, 16, 32, 64, 256, 576</white>, and <white>1,728</white> units. Artists can craft at any milestone or add more ore step-by-step in <white>Add Upgrades</white>. <white>Pins</white> use <white>2x Iron Ingot + 1x Dye</white> (cosmetic, 0 weight).</gray>\n\n"
                                 + "<white>3. Duplicate Materials & Heavy Weight Slowdown</white>\n"
                                 + "<gray>Wearing multiple pieces of the same material gives <white>100%</white> stats on your strongest piece, <white>25%</white> on the 2nd, and <white>10%</white> on the 3rd/4th. Total effective weight up to <white>64 units</white> has <green>0% slowdown</green>; heavier stacks above 64 gradually slow walk speed down to <red>-18%</red> (Running Soles can help offset it).</gray>"),
 
@@ -1219,13 +1241,13 @@ public final class SwagDialogs {
                                 + "<green>Emerald</green> <dark_gray>(Block of Emerald | 1.0x weight)</dark_gray>\n"
                                 + "<gray>+0.5 to +4.0 Luck and +3% to +20% bonus cash when selling fish (up to your daily sell cap).</gray>\n\n"
                                 + "<aqua>Diamond</aqua> <dark_gray>(Block of Diamond | 1.0x weight)</dark_gray>\n"
-                                + "<gray>+0.5 to +3.5 Armor Toughness, +3% to +15% bullet & blast defense, +10% to +35% bleed & car crash injury resist, and -20% to -80% clothing wear.</gray>\n\n"
-                                + "<#5B6CFF>Azalite</#5B6CFF> <dark_gray>(Azalite Ingot | 0.6x lightweight)</dark_gray>\n"
-                                + "<gray>+0.25 to +2.0 extra Hearts, +4% to +16% bullet/blast & +3% to +12% headshot defense, and +4% to +22% CityMines bonus drop.</gray>"),
+                                + "<gray>+0.5 to +3.5 Armor Toughness, +3% to +15% bullet & blast defense, +10% to +35% bleed & crash injury resist, and -20% to -80% clothing wear.</gray>\n\n"
+                                + sixthColor + sixthName + " <dark_gray>(" + sixthUnit + " | 0.6x lightweight)</dark_gray>\n"
+                                + "<gray>+0.25 to +2.0 extra Hearts, +4% to +16% bullet/blast & +3% to +12% headshot defense, and +4% to +22% regenerating mine bonus drop.</gray>"),
 
                 guidePage(player, "<yellow>10. Melt & Rings", "<yellow>10. 85% Melting, Wedding Rings & Safety",
                         "<white>1. Melting Down Jewelry for 85% Back (/swag melt)</white>\n"
-                                + "<gray>Stand near any Loom and run <white>/swag melt</white> (or click <gold>Melt Jewelry (85%)</gold>) to melt unequipped stat jewelry in your inventory for <green>85%</green> of its blocks or Azalite Ingots back, rounded down (<white>8->6, 16->13, 32->27, 64->54, 256->217, 576->489, 1,728->1,468</white>). You need enough empty inventory slots so returned stacks never spill onto the ground.</gray>\n\n"
+                                + "<gray>Stand near any Loom and run <white>/swag melt</white> (or click <gold>Melt Jewelry (85%)</gold>) to melt unequipped stat jewelry in your inventory for <green>85%</green> of its blocks or ingots back, rounded down (<white>8->6, 16->13, 32->27, 64->54, 256->217, 576->489, 1,728->1,468</white>). You need enough empty inventory slots so returned stacks never spill onto the ground.</gray>\n\n"
                                 + "<white>2. Primary Wedding Ring & Divorce Rule</white>\n"
                                 + "<gray>Artists can craft a <gold>Matched Wedding Ring Pair</gold> (crafts 2 rings for 2x material cost) for married partners. Players with multiple marriages can set <white>only 1 Primary Protected Wedding Ring</white> in <white>/swag jewelry</white>. Your Primary ring stays protected on death and stops clothing wear within 20 blocks of your spouse. If you <red>divorce</red>, you keep your ring and its stats, <red>but wedding death-protection and the spouse aura end</red>.</gray>\n\n"
                                 + "<white>3. Pickpocketing Default</white>\n"

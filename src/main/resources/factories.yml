@@ -1,25 +1,32 @@
 # Automated Garment Factories ([Input Barrel] - [Loom] - [Output Barrel])
-# Supports vanilla ("STRING:4"), Nexo ("nexo:item_id:1"), and Minetorio ("minetorio:mt_advanced_spare_parts:2") items.
+# Supports vanilla ("REDSTONE_BLOCK:2"), Nexo ("nexo:custom_gear:2"),
+# and optional Minetorio ("minetorio:mt_advanced_spare_parts:2") items.
 
 # One-time parts consumed when registering a new 3-block factory.
+# Example with Minetorio:
+#   - "minetorio:mt_advanced_spare_parts:2"
 setup-ingredients:
-  - "minetorio:mt_advanced_spare_parts:2"
+  - "REDSTONE_BLOCK:2"
+  - "PISTON:2"
 
 # Maximum active factories allowed (bypass with cityswag.bypass.limits).
 limits:
   max-per-player: 2
   max-per-corp: 6
 
-# Seconds required to craft 1 garment while the factory chunk is loaded.
+# Seconds required to craft 1 item while the factory chunk is loaded.
 cycle-seconds:
   STANDARD: 20
   REFINED: 30
   PRIME: 45
 
-# Periodic 1-click tune-up in the Factory menu (no minigame).
+# Periodic 1-click tune-up in the Factory menu.
 # Parts are pulled from the clicking player's inventory first, then from the Input Barrel.
+# Example with Minetorio:
+#   - "minetorio:mt_advanced_spare_parts:1"
+#   - "STRING:4"
 maintenance:
   interval-items: 32
   ingredients:
-    - "minetorio:mt_advanced_spare_parts:1"
+    - "COPPER_INGOT:2"
     - "STRING:4"

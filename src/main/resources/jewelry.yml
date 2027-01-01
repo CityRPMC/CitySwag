@@ -1,5 +1,5 @@
-# Phase 7 Custom Jewelry Resource Sink (8 -> 1,728), Weight Slowdown, Melting, Wearable Bags,
-# Wedding Rings, Default-OFF Pickpocketing, Minetorio Factory Power, and Crowd-Proof 3D Riders.
+# Custom Jewelry Resource Sink (8 -> 1,728), Weight Slowdown, 85% Melting, Wearable Bags,
+# Wedding Rings, Default-OFF Pickpocketing, Optional Minetorio Power, and Crowd-Proof 3D Riders.
 
 rider-renderer:
   enabled: true
@@ -13,7 +13,7 @@ rider-renderer:
   show-riders-to-self: false
 
 pickpocketing:
-  # Default OFF at launch for both worn clothes and equipped jewelry
+  # Default OFF for both worn clothes and equipped jewelry (used if CityPolice is installed)
   allow-clothing-theft: false
   allow-jewelry-theft: false
 
@@ -33,7 +33,7 @@ weight-encumbrance:
 
 melting:
   enabled: true
-  # Players can melt down jewelry at a Loom for 85% of invested blocks/ingots back (rounded down)
+  # Players can melt down unequipped jewelry at a Loom for 85% of invested blocks/ingots back (rounded down)
   return-rate: 0.85
 
 pins:
@@ -41,26 +41,60 @@ pins:
   iron-ingots: 2
   dyes: 1
 
+# Any material entry can override display-name, unit-label, color, icon, item ("MATERIAL" or "nexo:<id>"), and density.
+# Example custom Nexo metal override for the 6th material slot (used on CityRP for Azalite):
+#   AZALITE:
+#     display-name: "Azalite"
+#     unit-label: "Azalite Ingot"
+#     color: "<#5B6CFF>"
+#     icon: "LIGHT_BLUE_DYE"
+#     item: "nexo:blue_cyber_ingot"
+#     density: 0.60
 materials:
   COPPER:
+    display-name: "Copper"
+    unit-label: "Block of Copper"
+    color: "<#E07A5F>"
+    icon: "COPPER_BLOCK"
     item: "COPPER_BLOCK"
     density: 1.25
   LAPIS:
+    display-name: "Lapis"
+    unit-label: "Block of Lapis"
+    color: "<blue>"
+    icon: "LAPIS_BLOCK"
     item: "LAPIS_BLOCK"
     density: 1.00
   GOLD:
+    display-name: "Gold"
+    unit-label: "Block of Gold"
+    color: "<gold>"
+    icon: "GOLD_BLOCK"
     item: "GOLD_BLOCK"
     density: 1.25
   EMERALD:
+    display-name: "Emerald"
+    unit-label: "Block of Emerald"
+    color: "<green>"
+    icon: "EMERALD_BLOCK"
     item: "EMERALD_BLOCK"
     density: 1.00
   DIAMOND:
+    display-name: "Diamond"
+    unit-label: "Block of Diamond"
+    color: "<aqua>"
+    icon: "DIAMOND_BLOCK"
     item: "DIAMOND_BLOCK"
     density: 1.00
   AZALITE:
-    item: "nexo:blue_cyber_ingot"
+    display-name: "Netherite"
+    unit-label: "Netherite Ingot"
+    color: "<#9A848C>"
+    icon: "NETHERITE_INGOT"
+    item: "NETHERITE_INGOT"
     density: 0.60
 
+# Optional integration: only active when Minetorio is installed on the server.
 minetorio-factory-power:
   enabled: true
   # Power drained from an adjacent Minetorio Battery / PowerGrid per completed craft cycle

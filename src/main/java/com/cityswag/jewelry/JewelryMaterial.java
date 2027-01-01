@@ -54,7 +54,7 @@ public enum JewelryMaterial {
             new double[]{0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80}  // outfitCareReduction
     ),
     AZALITE(
-            "Azalite", "<#5B6CFF>", Material.LIGHT_BLUE_DYE, "nexo:blue_cyber_ingot", "Azalite Ingot", 0.60,
+            "Netherite", "<#9A848C>", Material.NETHERITE_INGOT, "NETHERITE_INGOT", "Netherite Ingot", 0.60,
             new double[]{0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0},        // maxHealthBonus (HP; 2 HP = 1 Heart)
             new double[]{0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16}, // bulletBlastRes
             new double[]{0.03, 0.04, 0.06, 0.07, 0.09, 0.10, 0.12}, // headshotRes
@@ -116,10 +116,41 @@ public enum JewelryMaterial {
 
     public static JewelryMaterial fromId(String raw) {
         if (raw == null || raw.isBlank()) return GOLD;
+        String clean = raw.trim();
+        if ("NETHERITE".equalsIgnoreCase(clean)) return AZALITE;
         for (JewelryMaterial m : values()) {
-            if (m.name().equalsIgnoreCase(raw.trim())) return m;
+            if (m.name().equalsIgnoreCase(clean) || m.getDisplayName().equalsIgnoreCase(clean)) return m;
         }
         return GOLD;
+    }
+
+    public String getDisplayName() {
+        if (Configuration.getJewelry() == null) return displayName;
+        String custom = Configuration.getJewelry().getString("materials." + name() + ".display-name");
+        return (custom == null || custom.isBlank()) ? displayName : custom.trim();
+    }
+
+    public String getColorTag() {
+        if (Configuration.getJewelry() == null) return colorTag;
+        String custom = Configuration.getJewelry().getString("materials." + name() + ".color");
+        return (custom == null || custom.isBlank()) ? colorTag : custom.trim();
+    }
+
+    public Material getGuiIcon() {
+        if (Configuration.getJewelry() != null) {
+            String raw = Configuration.getJewelry().getString("materials." + name() + ".icon");
+            if (raw != null && !raw.isBlank()) {
+                Material matched = Material.matchMaterial(raw.trim().toUpperCase(Locale.ROOT));
+                if (matched != null) return matched;
+            }
+        }
+        return guiIcon;
+    }
+
+    public String getUnitLabel() {
+        if (Configuration.getJewelry() == null) return unitLabel;
+        String custom = Configuration.getJewelry().getString("materials." + name() + ".unit-label");
+        return (custom == null || custom.isBlank()) ? unitLabel : custom.trim();
     }
 
     public String configuredIngredientKey() {
@@ -260,9 +291,10 @@ public enum JewelryMaterial {
                 lines.add("<aqua>- +" + pct(statC[idx]) + "% Bleed & Crash Resist / -" + pct(statD[idx]) + "% Wear");
             }
             case AZALITE -> {
-                lines.add("<#5B6CFF>- +" + ONE_DEC.format(statA[idx] / 2.0) + " Hearts Max Health");
-                lines.add("<#5B6CFF>- +" + pct(statB[idx]) + "% Bullet/Blast & +" + pct(statC[idx]) + "% Headshot Resist");
-                lines.add("<#5B6CFF>- +" + pct(statD[idx]) + "% CityMines Drop (Lightweight 0.6x)");
+                String tag = getColorTag();
+                lines.add(tag + "- +" + ONE_DEC.format(statA[idx] / 2.0) + " Hearts Max Health");
+                lines.add(tag + "- +" + pct(statB[idx]) + "% Bullet/Blast & +" + pct(statC[idx]) + "% Headshot Resist");
+                lines.add(tag + "- +" + pct(statD[idx]) + "% CityMines Drop (Lightweight 0.6x)");
             }
         }
         return lines;
