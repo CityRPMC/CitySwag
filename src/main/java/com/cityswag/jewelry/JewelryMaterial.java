@@ -18,13 +18,6 @@ import java.util.*;
  */
 @Getter
 public enum JewelryMaterial {
-    COPPER(
-            "Copper", "<#E07A5F>", Material.COPPER_BLOCK, "COPPER_BLOCK", "Block of Copper", 1.25,
-            new double[]{0.03, 0.05, 0.08, 0.11, 0.14, 0.17, 0.20}, // mineDropBonus
-            new double[]{0.05, 0.08, 0.12, 0.15, 0.18, 0.22, 0.25}, // factorySpeedBonus
-            new double[]{0.04, 0.06, 0.09, 0.11, 0.13, 0.15, 0.18}, // miningAndRepairBonus
-            new double[7]
-    ),
     LAPIS(
             "Lapis", "<blue>", Material.LAPIS_BLOCK, "LAPIS_BLOCK", "Block of Lapis", 1.00,
             new double[]{0.04, 0.07, 0.10, 0.13, 0.16, 0.19, 0.22}, // recoilReduction
@@ -53,8 +46,15 @@ public enum JewelryMaterial {
             new double[]{0.10, 0.14, 0.18, 0.22, 0.26, 0.30, 0.35}, // injuryTraumaRes
             new double[]{0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80}  // outfitCareReduction
     ),
+    NETHERITE(
+            "Netherite", "<#9A848C>", Material.NETHERITE_INGOT, "NETHERITE_INGOT", "Netherite Ingot", 1.35,
+            new double[]{0.05, 0.08, 0.12, 0.16, 0.22, 0.28, 0.35}, // knockbackResistance
+            new double[]{0.5, 0.8, 1.2, 1.5, 1.8, 2.2, 2.5},        // bonusArmor
+            new double[]{0.06, 0.10, 0.14, 0.18, 0.23, 0.29, 0.35}, // fireBlastRes
+            new double[7]
+    ),
     AZALITE(
-            "Netherite", "<#9A848C>", Material.NETHERITE_INGOT, "NETHERITE_INGOT", "Netherite Ingot", 0.60,
+            "Amethyst", "<light_purple>", Material.AMETHYST_BLOCK, "AMETHYST_BLOCK", "Block of Amethyst", 0.60,
             new double[]{0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0},        // maxHealthBonus (HP; 2 HP = 1 Heart)
             new double[]{0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16}, // bulletBlastRes
             new double[]{0.03, 0.04, 0.06, 0.07, 0.09, 0.10, 0.12}, // headshotRes
@@ -117,7 +117,7 @@ public enum JewelryMaterial {
     public static JewelryMaterial fromId(String raw) {
         if (raw == null || raw.isBlank()) return GOLD;
         String clean = raw.trim();
-        if ("NETHERITE".equalsIgnoreCase(clean)) return AZALITE;
+        if ("COPPER".equalsIgnoreCase(clean)) return NETHERITE;
         for (JewelryMaterial m : values()) {
             if (m.name().equalsIgnoreCase(clean) || m.getDisplayName().equalsIgnoreCase(clean)) return m;
         }
@@ -266,35 +266,40 @@ public enum JewelryMaterial {
         }
         List<String> lines = new ArrayList<>();
         switch (this) {
-            case COPPER -> {
-                lines.add("<#E07A5F>- +" + pct(statB[idx]) + "% Factory Speed & Tune-Up Life");
-                lines.add("<#E07A5F>- +" + pct(statA[idx]) + "% CityMines Bonus Drop");
-                lines.add("<#E07A5F>- +" + pct(statC[idx]) + "% Mining & Vehicle Repair Speed");
-            }
             case LAPIS -> {
-                lines.add("<blue>- -" + pct(statA[idx]) + "% Gun Recoil");
-                lines.add("<blue>- -" + pct(statB[idx]) + "% Flash & Blindness Duration");
-                lines.add("<blue>- +" + pct(statC[idx]) + "% Steadier Timing & +" + pct(statD[idx]) + "% XP");
+                String tag = getColorTag();
+                lines.add(tag + "- -" + pct(statA[idx]) + "% Gun Recoil");
+                lines.add(tag + "- -" + pct(statB[idx]) + "% Flash & Blindness Duration");
+                lines.add(tag + "- +" + pct(statC[idx]) + "% Steadier Timing & +" + pct(statD[idx]) + "% XP");
             }
             case GOLD -> {
-                lines.add("<gold>- +" + pct(statA[idx]) + "% Worn Clothing Upgrade Stats");
-                lines.add("<gold>- -" + pct(statB[idx]) + "% Clothing Condition Wear");
-                lines.add("<gold>- +" + pct(statC[idx]) + "% PvP Trophy Head Chance");
+                String tag = getColorTag();
+                lines.add(tag + "- +" + pct(statA[idx]) + "% Worn Clothing Upgrade Stats");
+                lines.add(tag + "- -" + pct(statB[idx]) + "% Clothing Condition Wear");
+                lines.add(tag + "- +" + pct(statC[idx]) + "% PvP Trophy Head Chance");
             }
             case EMERALD -> {
-                lines.add("<green>- +" + ONE_DEC.format(statA[idx]) + " Luck");
-                lines.add("<green>- +" + pct(statB[idx]) + "% Fish Sale Bonus Payout");
+                String tag = getColorTag();
+                lines.add(tag + "- +" + ONE_DEC.format(statA[idx]) + " Luck");
+                lines.add(tag + "- +" + pct(statB[idx]) + "% Fish Sale Bonus Payout");
             }
             case DIAMOND -> {
-                lines.add("<aqua>- +" + ONE_DEC.format(statA[idx]) + " Armor Toughness");
-                lines.add("<aqua>- +" + pct(statB[idx]) + "% Bullet & Blast Protection");
-                lines.add("<aqua>- +" + pct(statC[idx]) + "% Bleed & Crash Resist / -" + pct(statD[idx]) + "% Wear");
+                String tag = getColorTag();
+                lines.add(tag + "- +" + ONE_DEC.format(statA[idx]) + " Armor Toughness");
+                lines.add(tag + "- +" + pct(statB[idx]) + "% Bullet & Blast Protection");
+                lines.add(tag + "- +" + pct(statC[idx]) + "% Bleed & Crash Resist / -" + pct(statD[idx]) + "% Wear");
+            }
+            case NETHERITE -> {
+                String tag = getColorTag();
+                lines.add(tag + "- +" + pct(statA[idx]) + "% Knockback Resistance");
+                lines.add(tag + "- +" + ONE_DEC.format(statB[idx]) + " Armor");
+                lines.add(tag + "- -" + pct(statC[idx]) + "% Fire & Explosion Damage (Fireproof)");
             }
             case AZALITE -> {
                 String tag = getColorTag();
                 lines.add(tag + "- +" + ONE_DEC.format(statA[idx] / 2.0) + " Hearts Max Health");
                 lines.add(tag + "- +" + pct(statB[idx]) + "% Bullet/Blast & +" + pct(statC[idx]) + "% Headshot Resist");
-                lines.add(tag + "- +" + pct(statD[idx]) + "% CityMines Drop (Lightweight 0.6x)");
+                lines.add(tag + "- +" + pct(statD[idx]) + "% Bonus Mine Drop (Lightweight 0.6x)");
             }
         }
         return lines;
@@ -329,10 +334,13 @@ public enum JewelryMaterial {
             double bulletBlastRes,
             double headshotRes,
             double injuryTraumaRes,
-            double maxHealthBonus
+            double maxHealthBonus,
+            double knockbackResistance,
+            double bonusArmor,
+            double fireBlastRes
     ) {
         public static final AggregatedJewelryProfile EMPTY = new AggregatedJewelryProfile(
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         );
     }
 
@@ -379,6 +387,7 @@ public enum JewelryMaterial {
         double clothAmp = 0, care = 0, headDrop = 0;
         double luck = 0, fishSale = 0;
         double toughness = 0, bulletBlast = 0, headshot = 0, trauma = 0, maxHp = 0;
+        double knockback = 0, flatArmor = 0, fireBlast = 0;
 
         double mult = Math.max(1.0, setMultiplier);
 
@@ -392,11 +401,6 @@ public enum JewelryMaterial {
                 double dupScale = DUPLICATE_MULTIPLIERS[Math.min(rank, DUPLICATE_MULTIPLIERS.length - 1)] * mult;
 
                 switch (mat) {
-                    case COPPER -> {
-                        mineDrop += mat.statA[idx] * dupScale;
-                        factorySpd += mat.statB[idx] * dupScale;
-                        mineRepair += mat.statC[idx] * dupScale;
-                    }
                     case LAPIS -> {
                         recoilRed += mat.statA[idx] * dupScale;
                         glare += mat.statB[idx] * dupScale;
@@ -417,6 +421,11 @@ public enum JewelryMaterial {
                         bulletBlast += mat.statB[idx] * dupScale;
                         trauma += mat.statC[idx] * dupScale;
                         care += mat.statD[idx] * dupScale;
+                    }
+                    case NETHERITE -> {
+                        knockback += mat.statA[idx] * dupScale;
+                        flatArmor += mat.statB[idx] * dupScale;
+                        fireBlast += mat.statC[idx] * dupScale;
                     }
                     case AZALITE -> {
                         maxHp += mat.statA[idx] * dupScale;
@@ -448,7 +457,10 @@ public enum JewelryMaterial {
                 Math.min(0.30, bulletBlast),
                 Math.min(0.22, headshot),
                 Math.min(0.55, trauma),
-                Math.min(6.0, maxHp) // Hard ceiling: +3.0 Hearts even with 4x 1,728 Azalite + 15% set bonus
+                Math.min(6.0, maxHp), // Hard ceiling: +3.0 Hearts even with 4x 1,728 Azalite + 15% set bonus
+                Math.min(0.55, knockback),
+                Math.min(4.0, flatArmor),
+                Math.min(0.55, fireBlast)
         );
     }
 

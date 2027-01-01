@@ -1227,14 +1227,12 @@ public final class SwagDialogs {
                         "<white>1. 6 Accessory Slots & 3D Toggle (/swag jewelry)</white>\n"
                                 + "<gray>Equip <white>Eyewear, Neck, Bag, Wrist, Ring</white>, and <white>Pin</white> items in <white>/swag jewelry</white>. Toggle up to <white>3</white> of your Eyewear, Neck, Bag, and Wrist items to render visibly in 3D on your character while keeping perks active on all slots.</gray>\n\n"
                                 + "<white>2. 6 Materials & 7 Strict Milestones (8 to 1,728)</white>\n"
-                                + "<gray>Eyewear, Neck, Wrist, and Rings are crafted from <white>Copper, Lapis, Gold, Emerald</white>, or <white>Diamond</white> blocks, or <white>" + sixthUnit + "s</white> (1:1 count). Stats jump strictly at <white>8, 16, 32, 64, 256, 576</white>, and <white>1,728</white> units. Artists can craft at any milestone or add more ore step-by-step in <white>Add Upgrades</white>. <white>Pins</white> use <white>2x Iron Ingot + 1x Dye</white> (cosmetic, 0 weight).</gray>\n\n"
+                                + "<gray>Eyewear, Neck, Wrist, and Rings are crafted from <white>Lapis, Gold, Emerald</white>, or <white>Diamond</white> blocks, <white>Netherite Ingots</white>, or <white>" + sixthUnit + "s</white> (1:1 count). Stats jump strictly at <white>8, 16, 32, 64, 256, 576</white>, and <white>1,728</white> units. Artists can craft at any milestone or add more ore step-by-step in <white>Add Upgrades</white>. <white>Pins</white> use <white>2x Iron Ingot + 1x Dye</white> (cosmetic, 0 weight).</gray>\n\n"
                                 + "<white>3. Duplicate Materials & Heavy Weight Slowdown</white>\n"
                                 + "<gray>Wearing multiple pieces of the same material gives <white>100%</white> stats on your strongest piece, <white>25%</white> on the 2nd, and <white>10%</white> on the 3rd/4th. Total effective weight up to <white>64 units</white> has <green>0% slowdown</green>; heavier stacks above 64 gradually slow walk speed down to <red>-18%</red> (Running Soles can help offset it).</gray>"),
 
                 guidePage(player, "<gold>9. Jewelry Perks", "<gold>9. All 6 Jewelry Material Perks (8 to 1,728)",
-                        "<#E07A5F>Copper</#E07A5F> <dark_gray>(Block of Copper | 1.25x weight)</dark_gray>\n"
-                                + "<gray>+5% to +25% Factory speed & Tune-Up life, +3% to +20% CityMines bonus ore drop, +4% to +18% mining & vehicle repair speed, plus right-click Wrist watch time.</gray>\n\n"
-                                + "<blue>Lapis</blue> <dark_gray>(Block of Lapis | 1.0x weight)</dark_gray>\n"
+                        "<blue>Lapis</blue> <dark_gray>(Block of Lapis | 1.0x weight)</dark_gray>\n"
                                 + "<gray>-4% to -22% gun recoil, -15% to -50% flashbang & darkness blindness duration, +6% to +24% steadier timing checks, and +10% to +50% XP from orbs.</gray>\n\n"
                                 + "<gold>Gold</gold> <dark_gray>(Block of Gold | 1.25x weight)</dark_gray>\n"
                                 + "<gray>+3% to +20% worn clothing upgrade stats, -15% to -65% clothing Condition wear, and +2% to +12% PvP trophy head drop chance.</gray>\n\n"
@@ -1242,6 +1240,8 @@ public final class SwagDialogs {
                                 + "<gray>+0.5 to +4.0 Luck and +3% to +20% bonus cash when selling fish (up to your daily sell cap).</gray>\n\n"
                                 + "<aqua>Diamond</aqua> <dark_gray>(Block of Diamond | 1.0x weight)</dark_gray>\n"
                                 + "<gray>+0.5 to +3.5 Armor Toughness, +3% to +15% bullet & blast defense, +10% to +35% bleed & crash injury resist, and -20% to -80% clothing wear.</gray>\n\n"
+                                + "<#9A848C>Netherite <dark_gray>(Netherite Ingot | 1.35x heavy, fireproof)</dark_gray>\n"
+                                + "<gray>+5% to +35% Knockback Resistance, +0.5 to +2.5 Armor, and -6% to -35% Fire, Lava & Explosion damage. Right-click any Wrist piece in /swag jewelry to check Watch Time.</gray>\n\n"
                                 + sixthColor + sixthName + " <dark_gray>(" + sixthUnit + " | 0.6x lightweight)</dark_gray>\n"
                                 + "<gray>+0.25 to +2.0 extra Hearts, +4% to +16% bullet/blast & +3% to +12% headshot defense, and +4% to +22% regenerating mine bonus drop.</gray>"),
 

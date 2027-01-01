@@ -130,6 +130,7 @@ public class TailorManager extends Manager implements Listener {
 
     private NamespacedKey modArmor;
     private NamespacedKey modToughness;
+    private NamespacedKey modKnockback;
     private NamespacedKey modMaxHealth;
     private NamespacedKey modBreakSpeed;
     private NamespacedKey modSpeed;
@@ -149,6 +150,7 @@ public class TailorManager extends Manager implements Listener {
     public void setup() {
         this.modArmor = new NamespacedKey(plugin, "swag_armor");
         this.modToughness = new NamespacedKey(plugin, "swag_toughness");
+        this.modKnockback = new NamespacedKey(plugin, "swag_knockback");
         this.modMaxHealth = new NamespacedKey(plugin, "swag_max_health");
         this.modBreakSpeed = new NamespacedKey(plugin, "swag_break_speed");
         this.modSpeed = new NamespacedKey(plugin, "swag_speed");
@@ -1224,8 +1226,9 @@ public class TailorManager extends Manager implements Listener {
         // Combine Running Soles (+bonusSpeed) with Heavy Bling Encumbrance (jProfile.walkSpeedPenalty() <= 0)
         double netWalkSpeedDelta = Math.clamp(bonusSpeed + jProfile.walkSpeedPenalty(), -0.30, 0.30);
 
+        bonusArmor += jProfile.bonusArmor();
         fallRed = Math.min(0.75, fallRed);
-        thermalRed = Math.min(0.75, thermalRed);
+        thermalRed = Math.min(0.75, thermalRed + jProfile.fireBlastRes());
         hydroEff = Math.min(1.0, hydroEff);
         maskRed = Math.min(0.80, maskRed);
 
@@ -1239,7 +1242,7 @@ public class TailorManager extends Manager implements Listener {
         else glareShieldByPlayer.remove(player.getUniqueId());
 
         double totalProjectileRes = Math.min(0.45, bonusArmor * 0.04 + jProfile.bulletBlastRes());
-        double totalImpactRes = Math.min(0.45, bonusArmor * 0.03 + fallRed * 0.25 + jProfile.bulletBlastRes());
+        double totalImpactRes = Math.min(0.55, bonusArmor * 0.03 + fallRed * 0.25 + jProfile.bulletBlastRes() + jProfile.fireBlastRes());
         double totalHeadshotRes = Math.min(0.32, hatArmor * 0.08 + jProfile.headshotRes());
         double totalFallInjuryRes = Math.min(0.75, fallRed * 1.15 + jProfile.injuryTraumaRes() * 0.5);
         double totalBleedRes = Math.min(0.75, bonusArmor * 0.12 + jProfile.injuryTraumaRes());
@@ -1264,6 +1267,7 @@ public class TailorManager extends Manager implements Listener {
 
         applyModifier(player, Attribute.ARMOR, modArmor, bonusArmor, AttributeModifier.Operation.ADD_NUMBER);
         applyModifier(player, Attribute.ARMOR_TOUGHNESS, modToughness, jProfile.armorToughness(), AttributeModifier.Operation.ADD_NUMBER);
+        applyModifier(player, Attribute.KNOCKBACK_RESISTANCE, modKnockback, jProfile.knockbackResistance(), AttributeModifier.Operation.ADD_NUMBER);
         applyModifier(player, Attribute.MAX_HEALTH, modMaxHealth, jProfile.maxHealthBonus(), AttributeModifier.Operation.ADD_NUMBER);
         clampHealthToMax(player);
         applyModifier(player, Attribute.BLOCK_BREAK_SPEED, modBreakSpeed, jProfile.miningAndRepairBonus(), AttributeModifier.Operation.MULTIPLY_SCALAR_1);
@@ -1308,6 +1312,7 @@ public class TailorManager extends Manager implements Listener {
         activeFitsByPlayer.remove(player.getUniqueId());
         removeMod(player, Attribute.ARMOR, modArmor);
         removeMod(player, Attribute.ARMOR_TOUGHNESS, modToughness);
+        removeMod(player, Attribute.KNOCKBACK_RESISTANCE, modKnockback);
         removeMod(player, Attribute.MAX_HEALTH, modMaxHealth);
         clampHealthToMax(player);
         removeMod(player, Attribute.BLOCK_BREAK_SPEED, modBreakSpeed);

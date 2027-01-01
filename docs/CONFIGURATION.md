@@ -102,7 +102,7 @@ rider-renderer:
 - Automatically shrinks view radius from `20m` to `11m` when `25+` players gather in one area, sends `0` packets while standing still (`< 6.0 deg` yaw change), and caps global rotation packets per tick.
 
 ### Customizing the 6 Jewelry Materials (`8 -> 1,728`)
-Out of the box, `jewelry.yml` uses pure vanilla materials (`COPPER_BLOCK`, `LAPIS_BLOCK`, `GOLD_BLOCK`, `EMERALD_BLOCK`, `DIAMOND_BLOCK`, and `NETHERITE_INGOT`). Any of the 6 slots can be renamed and pointed at a custom `nexo:<id>` item:
+Out of the box, `jewelry.yml` uses pure vanilla materials (`LAPIS_BLOCK`, `GOLD_BLOCK`, `EMERALD_BLOCK`, `DIAMOND_BLOCK`, `NETHERITE_INGOT`, and `AMETHYST_BLOCK`). Any of the 6 slots can be renamed and pointed at a custom `nexo:<id>` item:
 
 ```yaml
 materials:

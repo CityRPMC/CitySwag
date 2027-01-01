@@ -139,18 +139,27 @@ class Phase7ResourceSinkMeltingWeddingAndWeightTest {
         // Walk speed penalty is negative; Azalite penalty magnitude is smaller (closer to 0)
         assertTrue(azalite1728.walkSpeedPenalty() > gold1728.walkSpeedPenalty());
 
-        // Maximum 4 x 1,728 Gold/Copper (4 * 1728 * 1.25 = 8,640) hits exact -18% cap
+        // Maximum 4 x 1,728 Gold (4 * 1728 * 1.25 = 8,640) hits exact -18% cap, and heavy Netherite (1.35x) also clamps cleanly at -18%
         var maxGold = JewelryMaterial.aggregate(
                 List.of(
                         new JewelryMaterial.EquippedPieceInput(Garment.FACE, JewelryMaterial.GOLD, 1728),
                         new JewelryMaterial.EquippedPieceInput(Garment.NECK, JewelryMaterial.GOLD, 1728),
-                        new JewelryMaterial.EquippedPieceInput(Garment.WRIST, JewelryMaterial.COPPER, 1728),
-                        new JewelryMaterial.EquippedPieceInput(Garment.FINGER, JewelryMaterial.COPPER, 1728)
+                        new JewelryMaterial.EquippedPieceInput(Garment.WRIST, JewelryMaterial.GOLD, 1728),
+                        new JewelryMaterial.EquippedPieceInput(Garment.FINGER, JewelryMaterial.GOLD, 1728)
                 ),
                 1.0, 64.0, 8640.0, 0.18
         );
         assertEquals(8640.0, maxGold.effectiveWeightUnits(), 1e-6);
         assertEquals(-0.18, maxGold.walkSpeedPenalty(), 1e-6);
+
+        var netherite1728 = JewelryMaterial.aggregate(
+                List.of(new JewelryMaterial.EquippedPieceInput(Garment.NECK, JewelryMaterial.NETHERITE, 1728)),
+                1.0, 64.0, 8640.0, 0.18
+        );
+        assertEquals(0.35, netherite1728.knockbackResistance(), 1e-6);
+        assertEquals(2.5, netherite1728.bonusArmor(), 1e-6);
+        assertEquals(0.35, netherite1728.fireBlastRes(), 1e-6);
+        assertEquals(JewelryMaterial.NETHERITE, JewelryMaterial.fromId("COPPER"));
     }
 
     @Test

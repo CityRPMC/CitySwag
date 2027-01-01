@@ -31,12 +31,12 @@ If you run plugins from the **CityRPMC** suite alongside `CitySwag`, these cross
 
 | Plugin | Integration Details |
 | :--- | :--- |
-| **CityArmory** (`CityGuns`) | `TacticalArmorBridge` reads `EffectBridge#getActiveFit(UUID)` for Kevlar/Diamond/Azalite bullet, blast, and headshot reduction, Filtered Mask smoke blindness resistance, and chest holster back-offset; `CitySwag` also scales `GunRecoilEvent` kick (`-4%` to `-22%`) for Lapis Jewelry. |
+| **CityArmory** (`CityGuns`) | `TacticalArmorBridge` reads `EffectBridge#getActiveFit(UUID)` for Kevlar/Diamond/Netherite/Azalite bullet, blast, and headshot reduction, Filtered Mask smoke blindness resistance, and chest holster back-offset; `CitySwag` also scales `GunRecoilEvent` kick (`-4%` to `-22%`) for Lapis Jewelry. |
 | **CityCorp** | Lets designers publish under any `/corp` company they belong to, bills fees to the company balance, syncs `Tailor Garments` / `Print Patterns` / `Manage Factories` role permissions, and keeps Unlimited un-engraved items stack-compatible for ChestShops. |
 | **Minetorio** | Supports `minetorio:<id>` items in recipes (such as `minetorio:mt_advanced_spare_parts`), and overclocks Factories placed adjacent to an authorized `Minetorio` Battery / `PowerGrid` (`1.5x` cycle speed and `50%` less Tune-Up wear). |
 | **CityHealth** | Filtered Mask reduces airborne infection transmission (`-25%` to `-65%`), Kevlar Lining & Diamond Jewelry reduce bleeding injury chance, and Padded Soles reduce fall fracture risk. |
 | **CitySpices** | Filtered Mask reduces spice brewing fume exposure, and Lapis Jewelry grants steadier timing windows (`+6%` to `+24%`). |
 | **CityPolice** | Police frisks inspect and extract contraband hidden inside worn Cargo Pockets and Wearable Bags (returning unseized legal items cleanly), freeze pocket/closet swaps while cuffed, and respect `pickpocketing.allow-clothing-theft` / `allow-jewelry-theft` (both **off** by default). |
-| **CityVehicles** | Copper Jewelry speeds up timed vehicle component repairs (`+4%` to `+18%`), and Diamond Jewelry reduces high-speed crash injury trauma probability (`-10%` to `-35%`). |
-| **CityMines** | Copper (`+3%` to `+20%`) and 6th-slot (`+4%` to `+22%`) Jewelry roll bonus ore drops strictly on verified regenerating `CityMines` nodes (`hasPendingRegeneration`), preventing player-placed block duplication. |
+| **CityVehicles** | Diamond Jewelry reduces high-speed crash injury trauma probability (`-10%` to `-35%`). |
+| **CityMines** | 6th-slot (`Azalite` / `Amethyst`, `+4%` to `+22%`) Jewelry rolls bonus ore drops strictly on verified regenerating `CityMines` nodes (`hasPendingRegeneration`), preventing player-placed block duplication. |
 | **CityDeath** | Gold Jewelry grants `+2%` to `+12%` bonus PvP trophy player-head drop chance on kills. |

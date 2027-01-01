@@ -20,7 +20,7 @@ EffectBridge.ActiveFit fit = bridge.getActiveFit(player.getUniqueId());
 | Accessor | Type | Range | Source & Meaning |
 | :--- | :--- | :--- | :--- |
 | `projectileBonus()` | `double` | `0.0 .. 0.65` | Bullet & projectile damage reduction (Kevlar Lining + Diamond / 6th-Material Jewelry, scaled by Condition & Brand Set Bonus) |
-| `impactBonus()` | `double` | `0.0 .. 0.65` | Explosion & blast damage reduction |
+| `impactBonus()` | `double` | `0.0 .. 0.65` | Explosion & blast damage reduction (Kevlar/Padded Soles + Diamond & Netherite Jewelry) |
 | `headshotReduction()` | `double` | `0.0 .. 0.50` | Extra headshot damage reduction (Kevlar Hat + 6th-Material Jewelry) |
 | `smokeBlindImmune()` | `boolean` | `true/false` | `true` when wearing a Prime (`>= 55%` filter) Filtered Mask above `0%` Condition |
 | `fallInjuryReduction()` | `double` | `0.0 .. 0.75` | Fall fracture / leg injury probability reduction (Padded Soles) |
@@ -28,10 +28,10 @@ EffectBridge.ActiveFit fit = bridge.getActiveFit(player.getUniqueId());
 | `maskFilterReduction()` | `double` | `0.0 .. 0.80` | Airborne illness & chemical/fume exposure reduction (Filtered Mask) |
 | `hasChestGarment()` | `boolean` | `true/false` | `true` when the player has a custom `CitySwag` Shirt equipped in `EquipmentSlot.CHEST` |
 | `steadyHandsBonus()` | `double` | `0.0 .. 0.40` | Precision / timing-window bonus (Lapis Jewelry) |
-| `watchPrecisionBonus()` | `double` | `0.0 .. 0.40` | Crafting / factory speed bonus (Copper Jewelry) |
+| `watchPrecisionBonus()` | `double` | `0.0 .. 0.40` | Reserved crafting / factory speed bonus |
 | `glareShieldReduction()` | `double` | `0.0 .. 0.75` | Flashbang, Blindness, Darkness, and Nausea duration reduction (Lapis Jewelry) |
 | `gunRecoilReduction()` | `double` | `0.0 .. 0.35` | Firearm recoil kick reduction (Lapis Jewelry) |
-| `vehicleRepairBonus()` | `double` | `0.0 .. 0.35` | Vehicle / mechanical repair speed bonus (Copper Jewelry) |
+| `vehicleRepairBonus()` | `double` | `0.0 .. 0.35` | Reserved vehicle / mechanical repair speed bonus |
 | `crashTraumaReduction()` | `double` | `0.0 .. 0.55` | Vehicle collision trauma probability reduction (Diamond Jewelry) |
 
 ---
@@ -64,7 +64,7 @@ All `CitySwag` items store lightweight tags under the `cityswag` namespace:
 - `cityswag:brand_name` (`STRING`) & `cityswag:collection_name` (`STRING`): Brand and collection identifiers.
 - `cityswag:quality_tier` (`STRING`): `STANDARD`, `REFINED`, or `PRIME`.
 - `cityswag:garment_uuid` (`STRING`): Unique instance UUID for non-stackable items (pockets, bags, wedding rings, limited editions).
-- `cityswag:jewelry_material` (`STRING`) & `cityswag:jewelry_invested` (`INTEGER`): Material key (`COPPER`, `LAPIS`, `GOLD`, `EMERALD`, `DIAMOND`, `AZALITE`) and invested ore/ingot count (`8..1728`, or `0` on unmeltable admin copies).
+- `cityswag:jewelry_material` (`STRING`) & `cityswag:jewelry_invested` (`INTEGER`): Material key (`LAPIS`, `GOLD`, `EMERALD`, `DIAMOND`, `NETHERITE`, `AZALITE`) and invested ore/ingot count (`8..1728`, or `0` on unmeltable admin copies).
 - `cityswag:pattern_design_id` (`STRING`) & `cityswag:pattern_uses` (`INTEGER`): Present on `16-Use Pattern` items (`isGarment` returns `false` for patterns).
 
 ---

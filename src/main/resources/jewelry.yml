@@ -51,13 +51,6 @@ pins:
 #     item: "nexo:blue_cyber_ingot"
 #     density: 0.60
 materials:
-  COPPER:
-    display-name: "Copper"
-    unit-label: "Block of Copper"
-    color: "<#E07A5F>"
-    icon: "COPPER_BLOCK"
-    item: "COPPER_BLOCK"
-    density: 1.25
   LAPIS:
     display-name: "Lapis"
     unit-label: "Block of Lapis"
@@ -86,12 +79,19 @@ materials:
     icon: "DIAMOND_BLOCK"
     item: "DIAMOND_BLOCK"
     density: 1.00
-  AZALITE:
+  NETHERITE:
     display-name: "Netherite"
     unit-label: "Netherite Ingot"
     color: "<#9A848C>"
     icon: "NETHERITE_INGOT"
     item: "NETHERITE_INGOT"
+    density: 1.35
+  AZALITE:
+    display-name: "Amethyst"
+    unit-label: "Block of Amethyst"
+    color: "<light_purple>"
+    icon: "AMETHYST_BLOCK"
+    item: "AMETHYST_BLOCK"
     density: 0.60
 
 # Optional integration: only active when Minetorio is installed on the server.

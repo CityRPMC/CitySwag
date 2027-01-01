@@ -393,13 +393,16 @@ public final class GarmentItem {
         } else if (slot == Garment.PIN) {
             baseMat = Material.IRON_NUGGET;
         } else {
-            baseMat = (jewelryMaterial == JewelryMaterial.COPPER) ? Material.IRON_NUGGET : Material.GOLD_NUGGET;
+            baseMat = (jewelryMaterial == JewelryMaterial.NETHERITE) ? Material.IRON_NUGGET : Material.GOLD_NUGGET;
         }
 
         ItemStack item = new ItemStack(baseMat);
         ItemMeta meta = item.getItemMeta();
         if (meta instanceof LeatherArmorMeta lm) {
             lm.setColor(Color.fromRGB(design.getDominantRgb() & 0xFFFFFF));
+        }
+        if (jewelryMaterial == JewelryMaterial.NETHERITE) {
+            meta.setFireResistant(true);
         }
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_DYE, ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
