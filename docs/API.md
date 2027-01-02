@@ -1,77 +1,75 @@
-# Developer API & Reflection Bridge
+# Developer API (`EffectBridge`)
 
-Third-party plugins can read a player's active custom clothing and jewelry modifiers, identify `CitySwag` items, and inspect worn pocket/bag storage through `com.cityswag.api.EffectBridge` (exposed via `CitySwag#getEffectManager()`), without needing to shade or hard-depend on `CitySwag`.
+Other plugins can read a player's active clothing and jewelry stats, check item tags, and inspect worn pockets through `com.cityswag.api.EffectBridge` (`CitySwag#getEffectManager()`).
 
 ---
 
-## 1. `EffectBridge` & `ActiveFit` Snapshot
-
-When `CitySwag` is enabled, `Bukkit.getPluginManager().getPlugin("CitySwag")` exposes:
+## 1. Reading Player Stats (`ActiveFit`)
 
 ```java
 EffectBridge bridge = ((CitySwag) plugin).getEffectManager();
 EffectBridge.ActiveFit fit = bridge.getActiveFit(player.getUniqueId());
 ```
 
-`getActiveFit(UUID)` is an `O(1)` lock-free `ConcurrentHashMap` read (recalculated only when equipment, jewelry, or Condition changes, so it is safe to call on high-frequency combat or physics ticks).
+`getActiveFit(UUID)` reads a cached snapshot from a `ConcurrentHashMap` that only updates when equipment, jewelry, or Condition changes, so it is cheap to call during combat or movement events.
 
-### `ActiveFit` Record Fields
+### `ActiveFit` Fields
 
-| Accessor | Type | Range | Source & Meaning |
+| Method | Type | Range | Description |
 | :--- | :--- | :--- | :--- |
-| `projectileBonus()` | `double` | `0.0 .. 0.65` | Bullet & projectile damage reduction (Kevlar Lining + Diamond / 6th-Material Jewelry, scaled by Condition & Brand Set Bonus) |
-| `impactBonus()` | `double` | `0.0 .. 0.65` | Explosion & blast damage reduction (Kevlar/Padded Soles + Diamond & Netherite Jewelry) |
-| `headshotReduction()` | `double` | `0.0 .. 0.50` | Extra headshot damage reduction (Kevlar Hat + 6th-Material Jewelry) |
-| `smokeBlindImmune()` | `boolean` | `true/false` | `true` when wearing a Prime (`>= 55%` filter) Filtered Mask above `0%` Condition |
-| `fallInjuryReduction()` | `double` | `0.0 .. 0.75` | Fall fracture / leg injury probability reduction (Padded Soles) |
-| `bleedInjuryReduction()` | `double` | `0.0 .. 0.80` | Bleeding / laceration probability reduction (Kevlar Lining + Diamond Jewelry) |
-| `maskFilterReduction()` | `double` | `0.0 .. 0.80` | Airborne illness & chemical/fume exposure reduction (Filtered Mask) |
-| `hasChestGarment()` | `boolean` | `true/false` | `true` when the player has a custom `CitySwag` Shirt equipped in `EquipmentSlot.CHEST` |
-| `steadyHandsBonus()` | `double` | `0.0 .. 0.40` | Precision / timing-window bonus (Lapis Jewelry) |
-| `watchPrecisionBonus()` | `double` | `0.0 .. 0.40` | Reserved crafting / factory speed bonus |
+| `projectileBonus()` | `double` | `0.0 .. 0.65` | Bullet and projectile damage reduction (Kevlar Lining + Diamond / 6th-material Jewelry) |
+| `impactBonus()` | `double` | `0.0 .. 0.65` | Explosion damage reduction (Kevlar / Padded Soles + Diamond & Netherite Jewelry) |
+| `headshotReduction()` | `double` | `0.0 .. 0.50` | Extra headshot damage reduction (Kevlar Hat + 6th-material Jewelry) |
+| `smokeBlindImmune()` | `boolean` | `true/false` | `true` when wearing a Prime (`>= 55%`) Filtered Mask above 0% Condition |
+| `fallInjuryReduction()` | `double` | `0.0 .. 0.75` | Fall fracture chance reduction (Padded Soles) |
+| `bleedInjuryReduction()` | `double` | `0.0 .. 0.80` | Bleeding injury chance reduction (Kevlar Lining + Diamond Jewelry) |
+| `maskFilterReduction()` | `double` | `0.0 .. 0.80` | Airborne illness and fume exposure reduction (Filtered Mask) |
+| `hasChestGarment()` | `boolean` | `true/false` | `true` when wearing a CitySwag Shirt in `EquipmentSlot.CHEST` |
+| `steadyHandsBonus()` | `double` | `0.0 .. 0.40` | Timing-window bonus (Lapis Jewelry) |
+| `watchPrecisionBonus()` | `double` | `0.0 .. 0.40` | Reserved crafting speed bonus |
 | `glareShieldReduction()` | `double` | `0.0 .. 0.75` | Flashbang, Blindness, Darkness, and Nausea duration reduction (Lapis Jewelry) |
-| `gunRecoilReduction()` | `double` | `0.0 .. 0.35` | Firearm recoil kick reduction (Lapis Jewelry) |
-| `vehicleRepairBonus()` | `double` | `0.0 .. 0.35` | Reserved vehicle / mechanical repair speed bonus |
-| `crashTraumaReduction()` | `double` | `0.0 .. 0.55` | Vehicle collision trauma probability reduction (Diamond Jewelry) |
+| `gunRecoilReduction()` | `double` | `0.0 .. 0.35` | Gun recoil reduction (Lapis Jewelry) |
+| `vehicleRepairBonus()` | `double` | `0.0 .. 0.35` | Reserved vehicle repair bonus |
+| `crashTraumaReduction()` | `double` | `0.0 .. 0.55` | Vehicle crash injury reduction (Diamond Jewelry) |
 
 ---
 
-## 2. Pocket, Item & Pickpocket Methods on `EffectBridge`
+## 2. Pocket & Item Methods on `EffectBridge`
 
 | Method | Description |
 | :--- | :--- |
-| `boolean isGarment(ItemStack stack)` | Returns `true` if `stack` is a `CitySwag` clothing item, jewelry piece, or wearable bag |
-| `String getGarmentUuid(ItemStack stack)` | Returns the item's persistent UUID (present on items with pockets, limited editions, wedding rings, or engravings), or `null` if stackable |
-| `String ensureGarmentUuid(ItemStack stack)` | Assigns and writes a new UUID to `stack` if not yet present and returns it |
-| `boolean hasNonEmptyPockets(ItemStack stack)` | Returns `true` if `stack` currently has items stored in its Cargo Pockets or Wearable Bag inventory |
-| `void closeOpenPockets(Player player)` | Safely flushes and closes any open `/swag pockets` GUI for `player` |
-| `List<ItemStack> extractMatchingFromWornPockets(Player player, Predicate<ItemStack> filter)` | Atomically removes and returns all items matching `filter` across worn Shirt pockets, Pants pockets, and equipped Wearable Bag (used by police frisk systems) |
-| `List<ItemStack> returnItemsToWornPockets(Player player, List<ItemStack> items)` | Places items back into `player`'s worn pockets/bag and returns any overflow leftovers |
-| `boolean isClothingPickpocketAllowed()` | Reads `pickpocketing.allow-clothing-theft` in `jewelry.yml` (default `false`) |
-| `boolean isJewelryPickpocketAllowed()` | Reads `pickpocketing.allow-jewelry-theft` in `jewelry.yml` (default `false`) |
-| `ItemStack stealRandomEquippedJewelry(Player victim)` | Removes and returns one random eligible equipped jewelry piece (`FACE`, `NECK`, `WRIST`, or `PIN`, never Wedding Rings or Bags) when `isJewelryPickpocketAllowed()` is `true` |
-| `void refreshPlayerFit(Player player)` | Forces an immediate attribute & `ActiveFit` recalculation on `player` |
+| `boolean isGarment(ItemStack stack)` | `true` if `stack` is a CitySwag clothing item, jewelry piece, or wearable bag |
+| `String getGarmentUuid(ItemStack stack)` | Item's unique ID (set on items with pockets, limited editions, wedding rings, or engravings), or `null` if stackable |
+| `String ensureGarmentUuid(ItemStack stack)` | Assigns a UUID to `stack` if it does not have one yet and returns it |
+| `boolean hasNonEmptyPockets(ItemStack stack)` | `true` if `stack` currently holds items in Cargo Pockets or a Wearable Bag |
+| `void closeOpenPockets(Player player)` | Saves and closes any open `/swag pockets` menu for `player` |
+| `List<ItemStack> extractMatchingFromWornPockets(Player player, Predicate<ItemStack> filter)` | Removes and returns matching items from worn Shirt pockets, Pants pockets, and equipped Bag |
+| `List<ItemStack> returnItemsToWornPockets(Player player, List<ItemStack> items)` | Puts items back into `player`'s worn pockets/bag and returns any leftovers |
+| `boolean isClothingPickpocketAllowed()` | Value of `pickpocketing.allow-clothing-theft` in `jewelry.yml` (default `false`) |
+| `boolean isJewelryPickpocketAllowed()` | Value of `pickpocketing.allow-jewelry-theft` in `jewelry.yml` (default `false`) |
+| `ItemStack stealRandomEquippedJewelry(Player victim)` | Removes and returns one random equipped jewelry item (`FACE`, `NECK`, `WRIST`, or `PIN`, never Wedding Rings or Bags) when `isJewelryPickpocketAllowed()` is `true` |
+| `void refreshPlayerFit(Player player)` | Recalculates attributes and `ActiveFit` for `player` |
 
 ---
 
-## 3. PersistentDataContainer (PDC) Item Keys
+## 3. PersistentDataContainer (PDC) Keys
 
-All `CitySwag` items store lightweight tags under the `cityswag` namespace:
+All item tags use the `cityswag` namespace:
 
-- `cityswag:design_id` (`STRING`): Published design ID (for example `shirt_a1b2c3d4`, `neck_9f8e7d6c`). Present on every `CitySwag` clothing, jewelry, and bag item.
-- `cityswag:slot_type` (`STRING`): `Garment` enum name (`HAT`, `SHIRT`, `PANTS`, `BOOTS`, `FACE`, `NECK`, `BACK`, `WRIST`, `FINGER`, `PIN`).
-- `cityswag:design_name` (`STRING`): Display name of the design.
-- `cityswag:brand_name` (`STRING`) & `cityswag:collection_name` (`STRING`): Brand and collection identifiers.
+- `cityswag:design_id` (`STRING`): Design ID (such as `shirt_a1b2c3d4`). Set on every CitySwag clothing, jewelry, and bag item.
+- `cityswag:slot_type` (`STRING`): `HAT`, `SHIRT`, `PANTS`, `BOOTS`, `FACE`, `NECK`, `BACK`, `WRIST`, `FINGER`, or `PIN`.
+- `cityswag:design_name` (`STRING`): Display name.
+- `cityswag:brand_name` (`STRING`) & `cityswag:collection_name` (`STRING`): Brand and collection names.
 - `cityswag:quality_tier` (`STRING`): `STANDARD`, `REFINED`, or `PRIME`.
-- `cityswag:garment_uuid` (`STRING`): Unique instance UUID for non-stackable items (pockets, bags, wedding rings, limited editions).
-- `cityswag:jewelry_material` (`STRING`) & `cityswag:jewelry_invested` (`INTEGER`): Material key (`LAPIS`, `GOLD`, `EMERALD`, `DIAMOND`, `NETHERITE`, `AZALITE`) and invested ore/ingot count (`8..1728`, or `0` on unmeltable admin copies).
-- `cityswag:pattern_design_id` (`STRING`) & `cityswag:pattern_uses` (`INTEGER`): Present on `16-Use Pattern` items (`isGarment` returns `false` for patterns).
+- `cityswag:garment_uuid` (`STRING`): Instance UUID on non-stackable items.
+- `cityswag:jewelry_material` (`STRING`) & `cityswag:jewelry_invested` (`INTEGER`): Material key (`LAPIS`, `GOLD`, `EMERALD`, `DIAMOND`, `NETHERITE`, `AZALITE`) and invested ore/ingot count (`8..1728`, or `0` on admin copies).
+- `cityswag:pattern_design_id` (`STRING`) & `cityswag:pattern_uses` (`INTEGER`): Set on `16-Use Pattern` items (`isGarment` returns `false` for patterns).
 
 ---
 
-## 4. Zero-Dependency PlugMan-Safe Reflection Example
+## 4. Reflection Hook Example (No Compile Dependency)
 
-Use this pattern in external plugins (`softdepend: [CitySwag]`) so your plugin compiles with zero `CitySwag` dependency and automatically re-binds if an admin reloads `CitySwag`:
+If you want to read `ActiveFit` from another plugin using `softdepend: [CitySwag]` without adding CitySwag to your build file:
 
 ```java
 import org.bukkit.Bukkit;

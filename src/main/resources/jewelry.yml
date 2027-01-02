@@ -1,5 +1,5 @@
-# Custom Jewelry Resource Sink (8 -> 1,728), Weight Slowdown, 85% Melting, Wearable Bags,
-# Wedding Rings, Default-OFF Pickpocketing, Optional Minetorio Power, and Crowd-Proof 3D Riders.
+# Jewelry settings: 3D display limits, materials (8 to 1,728), weight slowdown,
+# 85% melting, wearable bags, wedding rings, and optional Minetorio factory power.
 
 rider-renderer:
   enabled: true

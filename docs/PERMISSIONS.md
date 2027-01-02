@@ -1,50 +1,49 @@
-# Permissions & LuckPerms Guide
+# Permissions
 
-`CitySwag` separates **everyday player wear & utility** (`cityswag.use`, enabled for everyone by default) from **designing, crafting, upgrading, and manufacturing** (`cityswag.design` / `cityswag.artist`, gated to `op` by default so servers can assign it to an Artist, Tailor, or Designer permission group).
+`cityswag.use` is enabled for everyone by default so all players can wear custom items, use pockets and bags, manage their Closet, repair clothes, and melt jewelry. Painting, publishing, crafting, upgrading, mannequins, and factories require `cityswag.design` (or `cityswag.artist`), which defaults to `op`.
 
 ---
 
 ## Permission Nodes
 
-| Permission Node | Default | Grants |
+| Node | Default | What It Allows |
 | :--- | :--- | :--- |
-| `cityswag.command.guide` | `true` | Open the 10-page `/swag guide` handbook dialog |
-| `cityswag.command.sync` | `true` | Run `/swag sync` to manually load custom designs published since the last server restart |
-| `cityswag.use` | `true` | Open `/swag menu`, run `/swag sync`, equip `/swag jewelry`, open `/swag pockets` & `/swag bag`, store/swap outfits in `/swag closet`, inspect outfits with `/swag inspect`, repair clothes via `/swag repair`, melt unequipped jewelry (`85%`) via `/swag melt`, browse/upvote in `/swag lookbook`, and preview Storefront Mannequins |
-| `cityswag.design` | `op` | Full Designer / Tailor access (includes `cityswag.use`): open the 3-Map Painting Studio at a Loom, save/clone colorways in `/swag drafts`, publish designs (`/swag make`), craft clothes/bags/patterns & `8..1,728` jewelry (`/swag tailor`), add clothing upgrades or incremental jewelry ore (`/swag upgrades`), register Storefront Mannequins (`/swag mannequin`), and build/run Factories (`/swag factory`) |
-| `cityswag.artist` | `op` | Role alias with children `cityswag.design: true` and `cityswag.use: true` (convenient for servers with an `artist` role) |
-| `cityswag.drafts.<N>` | `false` | Overrides a designer's maximum saved draft slots up to `settings.max-draft-slots` (for example `cityswag.drafts.10` or `cityswag.drafts.20`) |
-| `cityswag.bypass.limits` | `false` | Bypass minimum `15%` UV paint coverage, publish cooldowns, per-player/per-corp design caps, factory/mannequin caps, and registration fees |
-| `cityswag.command.template` | `op` | Run `/swag template <type>` (`/swag paint <type>`) to open a floating painting studio anywhere without standing near a Loom, and bypass nearby-Loom checks on Loom commands |
-| `cityswag.command.copy` | `op` | `Shift + Left-Click` designs in `/swag lookbook` to spawn `0`-invested admin test copies (marked unmeltable to prevent resource duplication) |
-| `cityswag.command.staff` | `op` | Open `/swag staff [search]` to audit designs across all brands and `Shift + Right-Click` to remove rule-breaking designs |
-| `cityswag.command.reload` | `op` | Run `/swag reload` to reload YAML configuration files and refresh the unsynced pack bundle |
+| `cityswag.command.guide` | `true` | Open `/swag guide` |
+| `cityswag.command.sync` | `true` | Run `/swag sync` to load designs published since the last server restart |
+| `cityswag.use` | `true` | Use `/swag menu`, `/swag sync`, `/swag jewelry`, `/swag pockets`, `/swag bag`, `/swag closet`, `/swag inspect`, `/swag repair`, `/swag melt`, `/swag lookbook`, and mannequin previews |
+| `cityswag.design` | `op` | Paint designs at a Loom, manage `/swag drafts`, publish (`/swag make`), craft clothes/bags/patterns and jewelry (`/swag tailor`), add upgrades or ore (`/swag upgrades`), set up `/swag mannequin`, and run `/swag factory` (includes `cityswag.use`) |
+| `cityswag.artist` | `op` | Alias for `cityswag.design` + `cityswag.use` |
+| `cityswag.drafts.<N>` | `false` | Set a player's draft limit up to `settings.max-draft-slots` (for example `cityswag.drafts.10`) |
+| `cityswag.bypass.limits` | `false` | Ignore the 15% paint coverage minimum, publish cooldown, design/factory/mannequin caps, and registration fees |
+| `cityswag.command.template` | `op` | Open a canvas anywhere via `/swag template <type>` (`/swag paint <type>`) and skip nearby-Loom checks |
+| `cityswag.command.copy` | `op` | `Shift + Left-Click` in `/swag lookbook` to spawn 0-invested admin test copies (cannot be melted) |
+| `cityswag.command.staff` | `op` | Open `/swag staff [search]` and `Shift + Right-Click` to remove designs |
+| `cityswag.command.reload` | `op` | Reload YAML configs with `/swag reload` |
 
 ---
 
-## Recommended LuckPerms Setup
+## LuckPerms Examples
 
-### 1. Default Players (`default` group)
-No extra LuckPerms command is required unless your server strips default Bukkit permissions. Both `cityswag.use` and `cityswag.command.guide` default to `true`:
+### Default Players
+Already enabled by default. Only needed if your server negates default Bukkit permissions:
 ```text
 /lp group default permission set cityswag.use true
 ```
 
-### 2. Artists / Designers (`artist` group)
-Grant `cityswag.design` (or `cityswag.artist`) strictly to the permission group(s) allowed to paint, publish, craft, upgrade, and run factories:
+### Artists / Designers
+Grant `cityswag.design` to whichever group should be able to paint, craft, and run factories:
 ```text
 /lp group artist permission set cityswag.design true
 /lp group artist permission set cityswag.drafts.10 true
 ```
-*(Want every player on a creative or casual survival server to paint and craft? Run `/lp group default permission set cityswag.design true`.)*
+*(If you want every player on the server to design and craft, grant `cityswag.design` to `default` instead.)*
 
-### 3. Moderators (`moderator` group)
-Allow moderators to audit and remove rule-breaking designs without granting free item spawning:
+### Moderators
 ```text
 /lp group moderator permission set cityswag.command.staff true
 ```
 
-### 4. Administrators (`admin` group)
+### Admins
 ```text
 /lp group admin permission set cityswag.design true
 /lp group admin permission set cityswag.command.staff true
@@ -56,12 +55,12 @@ Allow moderators to audit and remove rule-breaking designs without granting free
 
 ---
 
-## Optional `/corp` Company Role Permissions (`CityCorp`)
+## Optional `/corp` Permissions (`CityCorp`)
 
-If the optional **`CityCorp`** plugin is installed on your server, `CitySwag` automatically registers three company-internal permissions inside `/corp` role management:
+When `CityCorp` is installed, CitySwag registers three role permissions inside `/corp`:
 
-1. **`Tailor Garments`** (`cityswag_tailor`): Allows company employees (who also hold `cityswag.design`) to craft copies of designs published under that company's brand at a Loom.
-2. **`Print Patterns`** (`cityswag_patterns`): Allows company managers to print `16-Use Patterns` for the company's Unlimited designs.
-3. **`Manage Factories`** (`cityswag_factories`): Allows company employees to register, load, tune up, and edit company-owned Factories and Storefront Mannequins.
+- **`Tailor Garments`** (`cityswag_tailor`): Craft copies of company designs at a Loom (requires `cityswag.design`).
+- **`Print Patterns`** (`cityswag_patterns`): Print `16-Use Patterns` for the company's Unlimited designs.
+- **`Manage Factories`** (`cityswag_factories`): Register, load, tune up, and edit company Factories and Mannequins.
 
-When `CityCorp` is **not** installed, all designs operate cleanly as `Independent` personal brands owned by their creator (and sharable with anyone via physical `16-Use Patterns`).
+Without `CityCorp`, all designs are published as `Independent` under the creator's own name and can still be shared through `16-Use Patterns`.

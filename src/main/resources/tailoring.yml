@@ -1,6 +1,6 @@
-# CitySwag Phase 3 — 1-Click Supply-Chain Tailoring, Quality Tiers, Master Patterns & Steam Repair
-# Every ingredient accepts either a vanilla Bukkit Material ("LEATHER", "RABBIT_HIDE:4")
-# or a custom Nexo item ("nexo:cotton_bolt", "nexo:kevlar_thread:2").
+# Clothing crafting costs, quality tiers, 16-use patterns, and Loom repairs.
+# Ingredients can be vanilla materials ("LEATHER", "RABBIT_HIDE:4")
+# or Nexo items ("nexo:cotton_bolt", "nexo:kevlar_thread:2").
 
 # Base material & proportional dye amounts per garment slot.
 slot-scaling:
@@ -28,8 +28,8 @@ thread-item: "STRING"
 # is guaranteed at least 1 matching vanilla dye in the garment's dye recipe.
 dye-accent-threshold: 0.05
 
-# 1-Click Fabric Quality Tiers (no minigame — better materials directly yield higher Quality & durability).
-# fabric-options lets players satisfy the slot's fabric count with ANY one of the listed fabrics.
+# Quality tiers. Higher-tier fabrics give more durability and stronger upgrades.
+# fabric-options lets players match the slot's fabric count with any listed fabric.
 tiers:
   STANDARD:
     display: "Standard"
@@ -63,9 +63,8 @@ tiers:
       - "GLOW_INK_SAC:1"
     fee: 0.0
 
-# 16-Use Master Patterns (Unlimited designs only — Limited Editions are hand-tailored only).
-# Anyone holding a Master Pattern can tailor copies at a Loom using raw materials,
-# and Phase 4 Automated Factories consume Master Patterns as production cartridges.
+# 16-Use Patterns (Unlimited designs only; Limited Editions are hand-crafted only).
+# Patterns are used to craft copies at a Loom or run batches in a Factory.
 master-pattern:
   uses: 16
   material: "FLOW_BANNER_PATTERN"
@@ -75,8 +74,8 @@ master-pattern:
     - "HONEYCOMB:1"
   fee: 0.0
 
-# Steam & Press Repair at any Loom (restores a worn/creased/frayed garment to 100% Condition).
-# Consuming a POTION (Water Bottle) automatically returns an empty GLASS_BOTTLE to the player.
+# Loom Repair (restores damaged clothes to 100% Condition).
+# Using POTION (Water Bottle) returns an empty GLASS_BOTTLE to the player.
 steam-repair:
   ingredients:
     - "STRING:2"
